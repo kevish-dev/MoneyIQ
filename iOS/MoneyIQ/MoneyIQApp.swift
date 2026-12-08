@@ -4,11 +4,18 @@ import MoneyIQCore
 
 @main
 struct MoneyIQApp: App {
-    let container = PersistenceController.makeContainer()
+    private let container: ModelContainer
+    private let currencyCode: String
+
+    init() {
+        let container = PersistenceController.makeContainer()
+        self.container = container
+        currencyCode = PersistenceController.localCurrencyCode(in: container.mainContext)
+    }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(currencyCode: currencyCode)
         }
         .modelContainer(container)
     }

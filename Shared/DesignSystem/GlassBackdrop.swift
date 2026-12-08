@@ -19,14 +19,14 @@ struct GlassBackdrop: View {
                 Circle()
                     .fill(.clear)
                     .frame(width: size.width * 0.75, height: size.width * 0.75)
-                    .glassEffect(.regular.tint(AppTheme.emberRed.opacity(0.5)), in: Circle())
+                    .glassEffect(.regular.tint(Color.primary.opacity(0.10)), in: Circle())
                     .position(x: size.width * 0.92, y: size.height * 0.02)
                     .opacity(0.9)
 
                 Circle()
                     .fill(.clear)
                     .frame(width: size.width * 0.95, height: size.width * 0.95)
-                    .glassEffect(.regular.tint(AppTheme.accent.opacity(0.55)), in: Circle())
+                    .glassEffect(.regular.tint(Color.primary.opacity(0.06)), in: Circle())
                     .position(x: size.width * 0.05, y: size.height * 0.88)
                     .opacity(0.9)
             }

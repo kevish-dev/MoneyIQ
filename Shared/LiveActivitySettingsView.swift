@@ -80,7 +80,7 @@ struct LiveActivitySettingsView: View {
     private func previewRow(icon: String, label: String) -> some View {
         HStack(alignment: .top, spacing: AppTheme.Spacing.small) {
             Image(systemName: icon)
-                .foregroundStyle(AppTheme.accent)
+                .foregroundStyle(Color.primary)
                 .frame(width: 20)
             Text(label)
                 .font(.caption)

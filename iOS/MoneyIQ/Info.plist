@@ -16,37 +16,8 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>com.moneyiq.oauth</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>moneyiq</string>
-			</array>
-		</dict>
-	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
-	<key>MIQ_GITHUB_CLIENT_ID</key>
-	<string>$(MIQ_GITHUB_CLIENT_ID)</string>
-	<key>MIQ_GITHUB_REDIRECT_URI</key>
-	<string>$(MIQ_GITHUB_REDIRECT_URI)</string>
-	<key>MIQ_GOOGLE_CLIENT_ID</key>
-	<string>$(MIQ_GOOGLE_CLIENT_ID)</string>
-	<key>MIQ_GOOGLE_REDIRECT_URI</key>
-	<string>$(MIQ_GOOGLE_REDIRECT_URI)</string>
-	<key>MIQ_SUPABASE_PUBLISHABLE_KEY</key>
-	<string>$(MIQ_SUPABASE_PUBLISHABLE_KEY)</string>
-	<key>MIQ_SUPABASE_URL</key>
-	<string>$(MIQ_SUPABASE_URL)</string>
-	<key>MIQ_WIDGET_KEYCHAIN_GROUP</key>
-	<string>$(AppIdentifierPrefix)com.moneyiq.widgetdata</string>
-	<key>NSFaceIDUsageDescription</key>
-	<string>MoneyIQ uses Face ID to keep your financial data private.</string>
-	<key>NSSupportsLiveActivities</key>
-	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>

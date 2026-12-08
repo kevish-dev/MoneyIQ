@@ -19,8 +19,7 @@ struct SharedReceiptImportView: View {
             ReviewParsedTransactionView(
                 parsed: ReceiptParser.parse(text: sharedText),
                 categories: categories,
-                onSave: { save(from: $0) },
-                onCancel: { dismiss() }
+                onSave: { save(from: $0) }
             )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

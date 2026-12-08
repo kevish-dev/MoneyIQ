@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import MoneyIQCore
 
 struct OnboardingView: View {
@@ -12,41 +13,57 @@ struct OnboardingView: View {
     @State private var monthlyIncome: String = ""
 
     var body: some View {
-        Form {
-            Section("Profile") {
-                TextField("First name", text: $firstName)
-                TextField("Last name", text: $lastName)
-                TextField("Mobile number", text: $mobileNumber)
-                    .keyboardType(.phonePad)
-                TextField("Age", text: $age)
-                    .keyboardType(.numberPad)
+        NavigationStack {
+            Form {
+                requiredFields
+                optionalFields
             }
-
-            Section("Income") {
-                TextField("Monthly income", text: $monthlyIncome)
-                    .keyboardType(.decimalPad)
-            }
-
-            Section {
-                Button("Finish setup") {
-                    save()
+            .compactFormLayout()
+            .navigationTitle("Set up your profile")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: save)
+                        .disabled(firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                  lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .disabled(firstName.isEmpty || lastName.isEmpty)
             }
         }
         .onAppear {
             firstName = account.firstName
             lastName = account.lastName
             mobileNumber = account.mobileNumber ?? ""
+            age = account.age.map(String.init) ?? ""
+            monthlyIncome = account.monthlyIncome?.formatted(.number.grouping(.never)) ?? ""
+        }
+    }
+
+    private var requiredFields: some View {
+        Section("Name") {
+            TextField("First name", text: $firstName)
+                .textContentType(.givenName)
+            TextField("Last name", text: $lastName)
+                .textContentType(.familyName)
+        }
+    }
+
+    private var optionalFields: some View {
+        Section("Optional details") {
+            TextField("Monthly income", text: $monthlyIncome)
+                .keyboardType(.decimalPad)
+            TextField("Mobile number", text: $mobileNumber)
+                .textContentType(.telephoneNumber)
+                .keyboardType(.phonePad)
+            TextField("Age", text: $age)
+                .keyboardType(.numberPad)
         }
     }
 
     private func save() {
-        account.firstName = firstName
-        account.lastName = lastName
+        account.firstName = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        account.lastName = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
         account.mobileNumber = mobileNumber.isEmpty ? nil : mobileNumber
         account.age = Int(age)
-        account.monthlyIncome = Decimal(string: monthlyIncome)
+        account.monthlyIncome = Decimal(string: monthlyIncome, locale: .current)
         try? modelContext.save()
     }
 }

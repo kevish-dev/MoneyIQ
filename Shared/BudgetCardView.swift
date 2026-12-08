@@ -2,129 +2,133 @@ import SwiftUI
 import SwiftData
 import MoneyIQCore
 
-/// Monthly spending hero. Tapping it opens the budget editor, whether or not
-/// a cap has been set yet. Expense actions live separately in HomeView.
+/// The orange and red palette from the first branded Home screen.
+enum HomePalette {
+    static let actionFill = Color(red: 0.72, green: 0.25, blue: 0.07)
+    static let accent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 0.62, blue: 0.33, alpha: 1)
+            : UIColor(red: 0.66, green: 0.22, blue: 0.06, alpha: 1)
+    })
+
+    static let budgetGradient = LinearGradient(
+        colors: [
+            Color(red: 0.40, green: 0.05, blue: 0.05),
+            Color(red: 0.70, green: 0.14, blue: 0.05),
+            actionFill
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+}
+
 struct BudgetCardView: View {
+    let budget: Budget?
+    let transactions: [ExpenseTransaction]
     let currencyCode: String
+    let onEdit: () -> Void
 
-    @Environment(\.modelContext) private var modelContext
-    @Query(sort: \Budget.createdAt, order: .reverse) private var budgets: [Budget]
-    @Query private var transactions: [ExpenseTransaction]
-
-    @State private var showingEditor = false
-
-    private var activeBudget: Budget? { budgets.first }
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 38
 
     var body: some View {
-        Button { showingEditor = true } label: {
-            heroContent
-                .padding(22)
-                .background(AppTheme.heroGradient, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .overlay(alignment: .topTrailing) {
-                    Circle()
-                        .stroke(.white.opacity(0.1), lineWidth: 24)
-                        .frame(width: 178, height: 178)
-                        .offset(x: 72, y: -88)
-                        .allowsHitTesting(false)
+        Button(action: onEdit) {
+            Group {
+                if let budget {
+                    summary(BudgetEngine.monthProgress(for: budget, transactions: transactions))
+                } else {
+                    unbudgetedSummary
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .shadow(color: AppTheme.emberRed.opacity(0.22), radius: 20, y: 11)
+            }
+            .padding(AppTheme.Spacing.large)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(.white)
+            .background(HomePalette.budgetGradient, in: .rect(cornerRadius: AppTheme.cardCornerRadius))
+            .contentShape(.rect(cornerRadius: AppTheme.cardCornerRadius))
+            .shadow(color: HomePalette.actionFill.opacity(0.22), radius: 12, y: 6)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Opens monthly budget settings")
-        .sheet(isPresented: $showingEditor) {
-            BudgetEditView(budget: activeBudget, currencyCode: currencyCode)
+        .accessibilityHint(budget == nil ? "Opens budget setup" : "Opens monthly budget settings")
+    }
+
+    private func summary(_ progress: BudgetEngine.MonthProgress) -> some View {
+        let isOverBudget = progress.remaining < 0
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("This Month’s Budget")
+                .font(.subheadline.weight(.semibold))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isOverBudget ? "Over budget by" : "Remaining")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.9))
+                budgetAmount(abs(progress.remaining))
+            }
+
+            Label {
+                Text("\(progress.fractionUsed.formatted(.percent.precision(.fractionLength(0)))) of budget used")
+            } icon: {
+                Image(systemName: progress.fractionUsed >= 1 ? "arrow.up.right" : "chart.pie.fill")
+                    .accessibilityHidden(true)
+            }
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.white.opacity(0.18), in: .capsule)
+
+            ProgressView(value: progress.fractionUsed)
+                .tint(.white)
+                .background(.white.opacity(0.24), in: .capsule)
+                .accessibilityLabel("Monthly budget used")
+
+            budgetTotals(progress)
+
+            if progress.rolloverFromLastMonth > 0 {
+                Label("\(progress.rolloverFromLastMonth.formatted(.currency(code: currencyCode))) rolled over",
+                      systemImage: "arrow.triangle.2.circlepath")
+                    .font(.caption)
+            }
         }
     }
 
-    private var heroContent: some View {
-        let progress = activeBudget.map { BudgetEngine.monthProgress(for: $0, transactions: transactions) }
-        let spent = progress?.spent ?? BudgetEngine.totalSpent(transactions: transactions, inMonthContaining: .now)
+    private func budgetTotals(_ progress: BudgetEngine.MonthProgress) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
 
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(Date.now.formatted(.dateTime.month(.wide)).uppercased() + "  /  SPENDING")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .tracking(1.4)
-                    .foregroundStyle(.white.opacity(0.78))
-                Spacer()
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-                    .background(.white.opacity(0.16), in: Circle())
-                    .accessibilityHidden(true)
-            }
-
-            Text(spent, format: .currency(code: currencyCode).precision(.fractionLength(0)))
-                .font(.system(size: 40, weight: .bold, design: .rounded))
-                .tracking(-1.5)
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-                .minimumScaleFactor(0.55)
-                .lineLimit(1)
-                .padding(.top, 13)
-            Text("Spent this month")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.white.opacity(0.76))
-                .padding(.top, 1)
-
-            if let progress {
-                let isOver = progress.remaining < 0
-                ProgressView(value: min(progress.fractionUsed, 1))
-                    .tint(.white)
-                    .background(.white.opacity(0.24), in: Capsule())
-                    .padding(.top, 20)
-
-                HStack(alignment: .bottom, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(isOver ? "OVER BUDGET BY" : "LEFT TO SPEND")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .tracking(1)
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text(abs(progress.remaining), format: .currency(code: currencyCode).precision(.fractionLength(0)))
-                            .font(.system(size: 21, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.65)
-                    }
-                    Spacer(minLength: 4)
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text("MONTHLY CAP")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .tracking(1)
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text(progress.effectiveCap, format: .currency(code: currencyCode).precision(.fractionLength(0)))
-                            .font(.system(size: 16, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.65)
-                    }
-                }
-                .padding(.top, 13)
-                if let budget = activeBudget, budget.rolloverEnabled && progress.rolloverFromLastMonth > 0 {
-                    Label("\(progress.rolloverFromLastMonth.formatted(.currency(code: currencyCode))) carried over", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .padding(.top, 11)
-                }
-            } else {
-                HStack(spacing: 7) {
-                    Image(systemName: "plus.circle.fill")
-                    Text("Set a monthly budget")
-                    Spacer()
-                    Image(systemName: "arrow.up.right")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.top, 23)
-            }
+        return layout {
+            Text("\(progress.spent.formatted(.currency(code: currencyCode))) spent")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("of \(progress.effectiveCap.formatted(.currency(code: currencyCode))) cap")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(.white.opacity(0.9))
+    }
+
+    private var unbudgetedSummary: some View {
+        let spent = BudgetEngine.totalSpent(transactions: transactions, inMonthContaining: .now)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Spent this month")
+                .font(.subheadline)
+            budgetAmount(spent)
+            Label("Set a monthly budget", systemImage: "plus.circle")
+                .font(.subheadline.weight(.semibold))
+        }
+    }
+
+    private func budgetAmount(_ amount: Decimal) -> some View {
+        Text(amount, format: .currency(code: currencyCode))
+            .font(.system(size: amountSize, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
     }
 }
 
-private struct BudgetEditView: View {
+struct BudgetEditView: View {
     let budget: Budget?
     let currencyCode: String
 

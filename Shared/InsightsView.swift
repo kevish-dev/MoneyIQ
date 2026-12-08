@@ -17,6 +17,9 @@ struct InsightsView: View {
     /// navigating to a past month re-slices the whole screen for it.
     @State private var selectedMonth: Date = Calendar.current.startOfMonth(for: .now)
 
+    @State private var showingIncomeEditor = false
+    @State private var showingAllCategories = false
+
     private var calendar: Calendar { .current }
 
     private var currencyCode: String {
@@ -28,6 +31,14 @@ struct InsightsView: View {
     }
 
     private var canGoToNextMonth: Bool { !isCurrentMonth }
+
+    private var availableMonths: [Date] {
+        let currentMonth = calendar.startOfMonth(for: .now)
+        let recent = (0..<12).compactMap { calendar.date(byAdding: .month, value: -$0, to: currentMonth) }
+        let recorded = transactions.map { calendar.startOfMonth(for: $0.date) }
+            .filter { $0 <= currentMonth }
+        return Set(recent + recorded + [selectedMonth]).sorted(by: >)
+    }
 
     private var monthlyTotals: [InsightsEngine.MonthlyTotal] {
         InsightsEngine.monthlyTotals(transactions: transactions)
@@ -124,126 +135,96 @@ struct InsightsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: AppTheme.Spacing.medium) {
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    DashboardHeading(title: "Insights")
                     monthNavigator
                     if transactions.isEmpty {
                         emptyState
                     } else {
-                        editorialHeader
-                        LocalIntelligenceCard(
-                            title: "Ask your spending",
-                            subtitle: "A private explanation of the numbers on this page",
-                            facts: insightFacts,
-                            suggestions: ["What changed this month?", "Where can I look more closely?", "Summarize my spending"]
-                        )
                         spendTrendCard
                         if isCurrentMonth {
                             cashFlowCard
                         } else {
                             monthSummaryCard
                         }
-                        categoryBubbleSection
-                        if !topMerchants.isEmpty { topMerchantsSection }
-                        if !anomalies.isEmpty { anomalySection }
-                        if !subscriptions.isEmpty { subscriptionSection }
+                        categorySection
+                        insightDetails
                     }
                 }
-                .padding(.horizontal, AppTheme.Spacing.large)
-                .padding(.top, AppTheme.Spacing.small)
-                .padding(.bottom, AppTheme.Spacing.large)
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
+                .dashboardInsets()
             }
             .background(AppTheme.pageGradient.ignoresSafeArea())
-            .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                    ProfileMenuButton(authManager: authManager, settings: settings, notifications: notifications, lockManager: lockManager)
+                DashboardToolbar(authManager: authManager, settings: settings, notifications: notifications, lockManager: lockManager)
+            }
+            .sheet(isPresented: $showingIncomeEditor) {
+                if let account = authManager.currentAccount {
+                    MonthlyIncomeView(account: account)
                 }
             }
         }
-    }
-
-    // MARK: - Month navigation
-
-    private var editorialHeader: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("YOUR MONEY, IN FOCUS")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .tracking(2)
-                .foregroundStyle(AppTheme.accentText)
-            Text("See the story behind the spend.")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Explore a month, spot patterns, then ask a better question.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 8)
     }
 
     private var monthNavigator: some View {
-        HStack {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    selectedMonth = calendar.date(byAdding: .month, value: -1, to: selectedMonth) ?? selectedMonth
+        HStack(spacing: 8) {
+            monthStep(-1, symbol: "chevron.left", label: "Previous month")
+            Menu {
+                Picker("Month", selection: $selectedMonth) {
+                    ForEach(availableMonths, id: \.self) { month in
+                        Text(month, format: .dateTime.month(.wide).year())
+                            .tag(month)
+                    }
                 }
             } label: {
-            Image(systemName: "chevron.left")
-                    .font(.title2)
-                    .foregroundStyle(AppTheme.accentText)
-            }
-
-            Spacer()
-
-            Text(selectedMonth, format: .dateTime.month(.wide).year())
-                .font(.headline)
-
-            Spacer()
-
-            Button {
-                guard canGoToNextMonth else { return }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    selectedMonth = calendar.date(byAdding: .month, value: 1, to: selectedMonth) ?? selectedMonth
+                HStack(spacing: 6) {
+                    Text(selectedMonth, format: .dateTime.month(.wide).year())
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption)
+                        .accessibilityHidden(true)
                 }
-            } label: {
-            Image(systemName: "chevron.right")
-                    .font(.title2)
-                    .foregroundStyle(canGoToNextMonth ? AppTheme.accentText : Color.secondary.opacity(0.3))
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 30)
             }
-            .disabled(!canGoToNextMonth)
+            .accessibilityLabel("Choose month")
+            .accessibilityValue(selectedMonth.formatted(.dateTime.month(.wide).year()))
+            .accessibilityIdentifier("insights.month")
+            monthStep(1, symbol: "chevron.right", label: "Next month")
+                .disabled(!canGoToNextMonth)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .glassEffect(.regular, in: .capsule)
+        .buttonStyle(.glass)
+        .controlSize(.large)
+    }
+
+    private func monthStep(_ offset: Int, symbol: String, label: LocalizedStringKey) -> some View {
+        Button {
+            if let month = calendar.date(byAdding: .month, value: offset, to: selectedMonth) {
+                selectedMonth = month
+            }
+        } label: {
+            Image(systemName: symbol)
+                .frame(minWidth: 24, minHeight: 30)
+        }
+        .accessibilityLabel(label)
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "chart.line.uptrend.xyaxis")
-                .font(.system(size: 40))
-                .foregroundStyle(.secondary)
-            Text("No insights yet")
-                .font(.headline)
-            Text("Add a few transactions and trends, anomalies, and forecasts will show up here.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 60)
+        DashboardEmptyState(title: "No spending recorded", message: "Log an expense from Home to see it here.")
     }
 
     private var cashFlowCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Cash Flow Forecast")
-                .font(.headline)
+            Text("Cash flow forecast").dashboardSectionTitle()
 
             if authManager.currentAccount?.monthlyIncome == nil || authManager.currentAccount?.monthlyIncome == 0 {
-                Text("Add your monthly income in Settings for a projected balance.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                DashboardEmptyState(
+                    title: "Monthly income needed",
+                    message: "Set your income to see your projected balance."
+                )
+                if authManager.currentAccount != nil {
+                    Button("Set monthly income") { showingIncomeEditor = true }
+                        .buttonStyle(.glass)
+                }
             } else {
                 HStack {
                     VStack(alignment: .leading) {
@@ -264,8 +245,7 @@ struct InsightsView: View {
                 }
             }
         }
-        .padding(AppTheme.Spacing.large)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func forecastStat(_ label: String, _ value: Decimal) -> some View {
@@ -279,11 +259,8 @@ struct InsightsView: View {
     /// "projected balance" doesn't make sense — a simple recap instead.
     private var monthSummaryCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Month Summary")
-                .font(.headline)
+            Text("Month comparison").dashboardSectionTitle()
             HStack {
-                forecastStat("Total spent", monthChange.currentTotal)
-                Spacer()
                 if let percent = monthChange.percentChange {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("vs. previous month").font(.caption).foregroundStyle(.secondary)
@@ -292,19 +269,18 @@ struct InsightsView: View {
                             systemImage: percent >= 0 ? "arrow.up.right" : "arrow.down.right"
                         )
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(percent >= 0 ? AppTheme.negativeText : AppTheme.positiveText)
+                        .monospacedDigit()
                     }
+                } else {
+                    Text("No spending in the previous month to compare.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
-        .padding(AppTheme.Spacing.large)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Dark red-to-orange hero card: current-period total over a smooth
-    /// trend line, toggleable between a trailing 6-month and 5-year view,
-    /// with a scrubbable tooltip bubble — matches the design reference's
-    /// balance-card pattern.
     private var spendTrendCard: some View {
         SpendTrendCard(
             monthlyTotals: monthlyTotals,
@@ -323,63 +299,84 @@ struct InsightsView: View {
         )
     }
 
-    /// The category bubble chart, plus a compact "top categories" stat row
-    /// beneath it — the design reference's expense-breakdown screen
-    /// (image 3), reskinned in the app's orange palette.
-    private var categoryBubbleSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("By Category")
-                .font(.headline)
-            if categoryShares.isEmpty {
-                Text("No spending that month.")
+    private var insightDetails: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            if !topMerchants.isEmpty {
+                insightDisclosure("Top merchants") { topMerchantsSection }
+                Divider()
+            }
+            if !anomalies.isEmpty {
+                insightDisclosure("Unusual spending") { anomalySection }
+                Divider()
+            }
+            if !subscriptions.isEmpty {
+                insightDisclosure("Recurring subscriptions") { subscriptionSection }
+                Divider()
+            }
+            LocalIntelligenceCard(
+                title: "Ask about spending",
+                subtitle: "A private explanation of the numbers on this page",
+                facts: insightFacts,
+                suggestions: ["What changed this month?", "Where can I look more closely?", "Summarize my spending"]
+            )
+        }
+    }
+
+    private func insightDisclosure<Content: View>(
+        _ title: LocalizedStringKey,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        DisclosureGroup {
+            content().padding(.top, 10)
+        } label: {
+            Text(title)
+                .font(.body.weight(.medium))
+                .frame(minHeight: 44, alignment: .leading)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var categorySection: some View {
+        let categories = categoryShares
+        let displayed = showingAllCategories ? categories[...] : categories.prefix(4)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Spending by category").dashboardSectionTitle()
+            if categories.isEmpty {
+                Text("No expenses this month.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                CategoryBubbleChart(shares: categoryShares)
-
-                Divider()
-
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Expenses").font(.headline)
-                        Spacer()
-                    }
-                    Text(monthTotalSpend, format: .currency(code: currencyCode))
-                        .font(.title2.bold())
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(categoryShares.prefix(4)) { share in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Text(share.categoryName)
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(.secondary)
-                                        Spacer()
-                                        Image(systemName: share.systemIconName)
-                                            .font(.caption)
-                                            .foregroundStyle(AppTheme.accentText)
-                                    }
-                                    Text(share.total, format: .currency(code: currencyCode))
-                                        .font(.subheadline.weight(.semibold))
-                                }
-                                .padding(12)
-                                .frame(width: 140, alignment: .leading)
-                                .glassEffect(.regular, in: .rect(cornerRadius: 14))
-                            }
+                ForEach(displayed) { share in
+                    VStack(alignment: .leading, spacing: 6) {
+                        LabeledContent {
+                            Text(share.total, format: .currency(code: currencyCode))
+                                .monospacedDigit()
+                                .foregroundStyle(.primary)
+                        } label: {
+                            Label(share.categoryName, systemImage: share.systemIconName)
+                                .symbolRenderingMode(.monochrome)
                         }
+                        .font(.subheadline)
+                        ProgressView(value: min(max(share.fraction, 0), 1))
+                            .tint(.primary)
+                            .accessibilityLabel("Share of spending")
                     }
+                }
+                if categories.count > 4 {
+                    Button(showingAllCategories ? "Show fewer categories" : "Show all categories") {
+                        showingAllCategories.toggle()
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
                 }
             }
         }
-        .padding(AppTheme.Spacing.large)
-        .glassEffect(.regular, in: .rect(cornerRadius: AppTheme.cardCornerRadius))
     }
 
     private var topMerchantsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Top Merchants")
-                .font(.headline)
             ForEach(topMerchants) { merchant in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -392,17 +389,14 @@ struct InsightsView: View {
                     Text(merchant.total, format: .currency(code: currencyCode))
                         .font(.subheadline.weight(.semibold))
                 }
-                .padding(12)
-                .glassEffect(.regular, in: .rect(cornerRadius: 12))
+                .padding(.vertical, 4)
+                Divider()
             }
         }
     }
 
     private var anomalySection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Unusual Spending", systemImage: "exclamationmark.triangle.fill")
-                .font(.headline)
-                .foregroundStyle(AppTheme.negativeText)
             ForEach(anomalies.prefix(5), id: \.transaction.id) { anomaly in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -416,16 +410,14 @@ struct InsightsView: View {
                     Text(anomaly.transaction.amount, format: .currency(code: currencyCode))
                         .font(.subheadline.weight(.semibold))
                 }
-                .padding(12)
-                .glassEffect(.regular.tint(.red.opacity(0.10)), in: .rect(cornerRadius: 12))
+                .padding(.vertical, 4)
+                Divider()
             }
         }
     }
 
     private var subscriptionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Recurring Subscriptions", systemImage: "arrow.triangle.2.circlepath")
-                .font(.headline)
             ForEach(subscriptions) { sub in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -438,8 +430,8 @@ struct InsightsView: View {
                     Text(sub.averageAmount, format: .currency(code: currencyCode))
                         .font(.subheadline.weight(.semibold))
                 }
-                .padding(12)
-                .glassEffect(.regular, in: .rect(cornerRadius: 12))
+                .padding(.vertical, 4)
+                Divider()
             }
         }
     }

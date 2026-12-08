@@ -7,15 +7,22 @@ struct ProjectDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @State private var activity: Activity = .payments
+    @State private var showingReceived = false
+    @State private var showingRecovered = false
     @State private var showingAddInstallment = false
     @State private var editingInstallment: PaymentInstallment?
-    @State private var receivedDateEditTarget: PaymentInstallment?
     @State private var deletingInstallment: PaymentInstallment?
     @State private var showingAddReimbursement = false
     @State private var editingReimbursement: ProjectReimbursement?
     @State private var deletingReimbursement: ProjectReimbursement?
     @State private var showingEditProject = false
+
+    private enum Activity: Hashable {
+        case payments, reimbursements
+    }
 
     private var currencyCode: String { project.currencyCode }
 
@@ -32,157 +39,36 @@ struct ProjectDetailView: View {
     }
 
     private var received: Decimal { FreelanceProjectEngine.totalReceived(project.installments) }
-    private var pending: Decimal { FreelanceProjectEngine.totalPending(project.installments) }
     private var unallocated: Decimal {
         FreelanceProjectEngine.unallocatedAmount(totalAmount: project.totalAmount, installments: project.installments)
     }
 
-    private var totalReimbursed: Decimal { FreelanceProjectEngine.totalReimbursed(project.reimbursements) }
     private var outstandingReimbursements: Decimal { FreelanceProjectEngine.outstandingReimbursements(project.reimbursements) }
-
-    private var projectFacts: [String] {
-        [
-            "Project: \(project.name)",
-            "Client: \(project.clientName ?? "Not set")",
-            "Quoted total: \(project.totalAmount.formatted(.currency(code: currencyCode)))",
-            "Received: \(received.formatted(.currency(code: currencyCode)))",
-            "Scheduled but pending: \(pending.formatted(.currency(code: currencyCode)))",
-            "Not scheduled yet: \(unallocated.formatted(.currency(code: currencyCode)))",
-            "Reimbursements still owed: \(outstandingReimbursements.formatted(.currency(code: currencyCode)))"
-        ] + installments.prefix(8).map {
-            "Installment \($0.label): \($0.amount.formatted(.currency(code: currencyCode))); \($0.isReceived ? "received" : "pending"); due \($0.dueDate?.formatted(date: .abbreviated, time: .omitted) ?? "not set")"
-        }
-    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-            summaryHeader
-            HStack(spacing: 10) {
-                Button { showingAddInstallment = true } label: {
-                    Label("Add payment", systemImage: "plus")
-                        .frame(maxWidth: .infinity)
+            LazyVStack(alignment: .leading, spacing: 26) {
+                projectHeading
+                activityPicker
+                summaryHeader
+                switch activity {
+                case .payments:
+                    paymentsSection
+                case .reimbursements:
+                    reimbursementsSection
                 }
-                .buttonStyle(.glassProminent)
-                Button { showingAddReimbursement = true } label: {
-                    Label("Log cost", systemImage: "arrow.uturn.backward")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glass)
+                projectNotes
             }
-
-            LocalIntelligenceCard(
-                title: "Project brief",
-                subtitle: "Ask about payments and money to recover",
-                facts: projectFacts,
-                suggestions: ["What is still owed?", "Which payment should I follow up on?"]
-            )
-
-            sectionHeading("PAYMENT INSTALLMENTS", count: installments.count) {
-                showingAddInstallment = true
-            }
-                if installments.isEmpty {
-                    emptySection("Set up an advance, milestone, or final payment to track what the client owes.")
-                }
-                ForEach(installments) { installment in
-                    HStack(spacing: 4) {
-                        InstallmentRow(installment: installment, currencyCode: currencyCode)
-                            .frame(maxWidth: .infinity)
-                            .contentShape(Rectangle())
-                            .onTapGesture { receivedDateEditTarget = installment }
-                        Button { editingInstallment = installment } label: {
-                            Image(systemName: "pencil").frame(width: 34, height: 34)
-                        }
-                        .buttonStyle(.glass)
-                        .accessibilityLabel("Edit \(installment.label)")
-                    }
-                    .padding(.horizontal, 12)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
-                    .contextMenu {
-                            if installment.isReceived {
-                                Button {
-                                    toggleReceived(installment)
-                                } label: {
-                                    Label("Mark Pending", systemImage: "arrow.uturn.backward")
-                                }
-                            }
-                            Button {
-                                editingInstallment = installment
-                            } label: {
-                                Label("Edit", systemImage: "pencil")
-                            }
-                            Button(role: .destructive) {
-                                deletingInstallment = installment
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                    }
-                }
-                if unallocated > 0 {
-                    Text("\(unallocated.formatted(.currency(code: currencyCode))) of the total isn't scheduled in any installment yet.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-
-            sectionHeading("REIMBURSEMENTS", count: reimbursements.count) {
-                showingAddReimbursement = true
-            }
-                if reimbursements.isEmpty {
-                    emptySection("Paid for a domain, tool, or travel? Log it here to track what the client owes back.")
-                }
-                ForEach(reimbursements) { reimbursement in
-                    HStack(spacing: 4) {
-                        ReimbursementRow(reimbursement: reimbursement, currencyCode: currencyCode)
-                            .frame(maxWidth: .infinity)
-                        Button { toggleRecovered(reimbursement) } label: {
-                            Image(systemName: reimbursement.isRecovered ? "arrow.uturn.backward" : "checkmark")
-                                .frame(width: 34, height: 34)
-                        }
-                        .buttonStyle(.glass)
-                        .accessibilityLabel(reimbursement.isRecovered ? "Mark \(reimbursement.title) not recovered" : "Mark \(reimbursement.title) recovered")
-                        Button { editingReimbursement = reimbursement } label: {
-                            Image(systemName: "pencil").frame(width: 34, height: 34)
-                        }
-                        .buttonStyle(.glass)
-                        .accessibilityLabel("Edit \(reimbursement.title)")
-                    }
-                    .padding(.horizontal, 12)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
-                    .contextMenu {
-                            Button {
-                                toggleRecovered(reimbursement)
-                            } label: {
-                                Label(reimbursement.isRecovered ? "Mark Not Recovered" : "Mark Recovered", systemImage: reimbursement.isRecovered ? "arrow.uturn.backward" : "checkmark.circle")
-                            }
-                            Button {
-                                editingReimbursement = reimbursement
-                            } label: {
-                                Label("Edit", systemImage: "pencil")
-                            }
-                            Button(role: .destructive) {
-                                deletingReimbursement = reimbursement
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                    }
-                }
-                Text("Costs you fronted, tracked separately from the project quote.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 30)
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
+            .dashboardInsets()
         }
         .background(AppTheme.pageGradient.ignoresSafeArea())
-        .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem {
                 Button {
                     showingEditProject = true
                 } label: {
-                    Label("Edit Project", systemImage: "pencil")
+                    Label("Edit project", systemImage: "pencil")
                 }
             }
         }
@@ -190,10 +76,7 @@ struct ProjectDetailView: View {
             AddInstallmentView(project: project)
         }
         .sheet(item: $editingInstallment) { installment in
-            EditInstallmentView(project: project, installment: installment)
-        }
-        .sheet(item: $receivedDateEditTarget) { installment in
-            InstallmentReceivedView(installment: installment)
+            EditInstallmentView(installment: installment)
         }
         .sheet(isPresented: $showingAddReimbursement) {
             AddReimbursementView(project: project)
@@ -232,83 +115,226 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func sectionHeading(_ title: String, count: Int, add: @escaping () -> Void) -> some View {
-        HStack {
-            Text(title).tracking(1.4)
-            Text("\(count)").foregroundStyle(AppTheme.accentText)
-            Spacer()
-            Button(action: add) { Image(systemName: "plus") }
-                .buttonStyle(.glass)
-                .accessibilityLabel("Add \(title.lowercased())")
+    private var projectHeading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(project.name)
+                .font(.largeTitle.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            if let client = project.clientName, !client.isEmpty {
+                Text(client).font(.subheadline).foregroundStyle(.secondary)
+            }
         }
-        .font(.system(size: 11, weight: .bold, design: .rounded))
-        .foregroundStyle(.secondary)
     }
 
-    private func emptySection(_ message: String) -> some View {
-        Text(message)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .glassEffect(.regular, in: .rect(cornerRadius: 18))
+    @ViewBuilder
+    private var activityPicker: some View {
+        if dynamicTypeSize >= .xxLarge {
+            activitySelection.pickerStyle(.menu)
+        } else {
+            activitySelection.pickerStyle(.segmented)
+        }
+    }
+
+    private var activitySelection: some View {
+        Picker("Project activity", selection: $activity) {
+            Text("Payments").tag(Activity.payments)
+            Text("Reimbursements").tag(Activity.reimbursements)
+        }
+        .accessibilityIdentifier("project.activity")
+    }
+
+    private var paymentsSection: some View {
+        let unpaid = installments.filter { !$0.isReceived }
+        let paid = installments.filter(\.isReceived).sorted {
+            ($0.receivedDate ?? $0.createdAt) > ($1.receivedDate ?? $1.createdAt)
+        }
+
+        return VStack(alignment: .leading, spacing: 20) {
+            Button { showingAddInstallment = true } label: {
+                Label("Add payment", systemImage: "plus")
+            }
+            .buttonStyle(PrimaryGlassButtonStyle())
+
+            if installments.isEmpty {
+                DashboardEmptyState(title: "No payments scheduled", message: "Add a deposit or milestone to track when it’s paid.")
+            } else {
+                if !unpaid.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Pending").dashboardSectionTitle()
+                        paymentRows(unpaid)
+                    }
+                }
+                if !paid.isEmpty {
+                    if unpaid.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Received").dashboardSectionTitle()
+                            paymentRows(paid)
+                        }
+                    } else {
+                        DisclosureGroup(isExpanded: $showingReceived) {
+                            paymentRows(paid).padding(.top, 8)
+                        } label: {
+                            archiveLabel("Received", count: paid.count)
+                        }
+                    }
+                }
+            }
+            if unallocated > 0, !installments.isEmpty {
+                Text("\(unallocated.formatted(.currency(code: currencyCode))) of the quote is unscheduled.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func paymentRows(_ entries: [PaymentInstallment]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(entries) { installment in
+                if installment.id != entries.first?.id { Divider() }
+                Button { editingInstallment = installment } label: {
+                    ProjectRecordRow(
+                        title: installment.label,
+                        detail: paymentStatus(installment),
+                        amount: installment.amount,
+                        currencyCode: currencyCode
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens payment details")
+                .contextMenu {
+                    Button("Edit payment", systemImage: "pencil") { editingInstallment = installment }
+                    Button("Delete", systemImage: "trash", role: .destructive) { deletingInstallment = installment }
+                }
+            }
+        }
+    }
+
+    private func paymentStatus(_ installment: PaymentInstallment) -> String {
+        if installment.isReceived {
+            return installment.receivedDate.map { "Received \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? "Received"
+        }
+        return installment.dueDate.map { "Due \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? "No due date"
+    }
+
+    private var reimbursementsSection: some View {
+        let open = reimbursements.filter { !$0.isRecovered }
+        let recovered = reimbursements.filter(\.isRecovered)
+
+        return VStack(alignment: .leading, spacing: 20) {
+            Button { showingAddReimbursement = true } label: {
+                Label("Log cost", systemImage: "plus")
+            }
+            .buttonStyle(PrimaryGlassButtonStyle())
+            if reimbursements.isEmpty {
+                DashboardEmptyState(title: "No reimbursements yet", message: "Log a cost you paid on the client’s behalf.")
+            } else {
+                if !open.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("To recover").dashboardSectionTitle()
+                        costRows(open)
+                    }
+                }
+                if !recovered.isEmpty {
+                    if open.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Recovered").dashboardSectionTitle()
+                            costRows(recovered)
+                        }
+                    } else {
+                        DisclosureGroup(isExpanded: $showingRecovered) {
+                            costRows(recovered).padding(.top, 8)
+                        } label: {
+                            archiveLabel("Recovered", count: recovered.count)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func costRows(_ entries: [ProjectReimbursement]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(entries) { reimbursement in
+                if reimbursement.id != entries.first?.id { Divider() }
+                Button { editingReimbursement = reimbursement } label: {
+                    ProjectRecordRow(
+                        title: reimbursement.title,
+                        detail: reimbursement.isRecovered
+                            ? "Recovered"
+                            : "Paid \(reimbursement.date.formatted(.dateTime.month(.abbreviated).day()))",
+                        amount: reimbursement.amount,
+                        currencyCode: currencyCode
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens reimbursement details")
+                .contextMenu {
+                    Button("Edit cost", systemImage: "pencil") { editingReimbursement = reimbursement }
+                    Button("Delete", systemImage: "trash", role: .destructive) { deletingReimbursement = reimbursement }
+                }
+            }
+        }
+    }
+
+    private func archiveLabel(_ title: LocalizedStringKey, count: Int) -> some View {
+        HStack {
+            Text(title).font(.headline)
+            Spacer()
+            Text(count, format: .number)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(minHeight: 44)
     }
 
     private var summaryHeader: some View {
-        VStack(alignment: .leading, spacing: AppTheme.Spacing.medium) {
-            if let clientName = project.clientName, !clientName.isEmpty {
-                Text(clientName)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+
+        return VStack(alignment: .leading, spacing: 12) {
+            switch activity {
+            case .payments:
+                summaryAmount("Quoted total", amount: project.totalAmount, prominent: true)
+                ProgressView(value: progress)
+                    .tint(.primary)
+                    .accessibilityLabel("Payment progress")
+                layout {
+                    summaryAmount("Received", amount: received)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    summaryAmount("Left to receive", amount: max(0, project.totalAmount - received))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            case .reimbursements:
+                summaryAmount("Reimbursements owed", amount: outstandingReimbursements, prominent: true)
+            }
+        }
+        .summaryGlass()
+    }
+
+    private func summaryAmount(_ label: LocalizedStringKey, amount: Decimal, prominent: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(amount, format: .currency(code: currencyCode))
+                .font(prominent ? .largeTitle.weight(.semibold) : .body.weight(.semibold))
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var projectNotes: some View {
+        if let notes = project.notes, !notes.isEmpty {
+            DisclosureGroup("Project notes") {
+                Text(notes)
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
             }
-            Text(project.totalAmount, format: .currency(code: currencyCode))
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-            ProgressView(value: progress)
-                .tint(.white)
-                .background(Color.white.opacity(0.2), in: Capsule())
-
-            HStack(spacing: 8) {
-                summaryChip(label: "Received", amount: received, tint: .green)
-                summaryChip(label: "Pending", amount: pending, tint: .white)
-            }
-            if outstandingReimbursements > 0 {
-                summaryChip(label: "To recover", amount: outstandingReimbursements, tint: .orange)
-            }
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 44)
         }
-        .padding(AppTheme.Spacing.large)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.heroGradient, in: RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
-        .shadow(color: AppTheme.emberRed.opacity(0.3), radius: 16, y: 10)
-    }
-
-    private func summaryChip(label: String, amount: Decimal, tint: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(tint).frame(width: 7, height: 7)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.7))
-                Text(amount, format: .currency(code: currencyCode))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-            }
-        }
-        .padding(.horizontal, AppTheme.Spacing.medium)
-        .padding(.vertical, AppTheme.Spacing.small)
-        .glassEffect(.regular.tint(.white.opacity(0.08)), in: .capsule)
-    }
-
-    private func toggleReceived(_ installment: PaymentInstallment) {
-        installment.isReceived.toggle()
-        installment.receivedDate = installment.isReceived ? .now : nil
-        save()
-    }
-
-    private func toggleRecovered(_ reimbursement: ProjectReimbursement) {
-        reimbursement.isRecovered.toggle()
-        reimbursement.recoveredDate = reimbursement.isRecovered ? .now : nil
-        save()
     }
 
     private func delete(_ installment: PaymentInstallment) {
@@ -330,69 +356,41 @@ struct ProjectDetailView: View {
     }
 }
 
-private struct InstallmentRow: View {
-    let installment: PaymentInstallment
+private struct ProjectRecordRow: View {
+    let title: String
+    let detail: String
+    let amount: Decimal
     let currencyCode: String
 
-    var body: some View {
-        HStack(spacing: 12) {
-            IconBubble(
-                systemName: installment.isReceived ? "checkmark.circle.fill" : "clock",
-                tint: installment.isReceived ? .green : AppTheme.accent
-            )
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(installment.label).font(.subheadline.weight(.medium))
-                    if let percentage = installment.percentage {
-                        Text("(\(percentage.formatted())%)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if installment.isReceived {
-                    Text(installment.receivedDate.map { "Received \($0.formatted(.dateTime.month().day().hour().minute()))" } ?? "Received")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if let dueDate = installment.dueDate {
-                    Text("Due \(dueDate.formatted(.dateTime.month().day()))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Text(installment.isReceived ? "Tap to correct receipt" : "Tap to mark received")
-                    .font(.caption2)
-                    .foregroundStyle(AppTheme.accentText)
-            }
-            Spacer()
-            Text(installment.amount, format: .currency(code: currencyCode))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(installment.isReceived ? AppTheme.positiveText : AppTheme.ink)
-        }
-        .padding(.vertical, AppTheme.Spacing.xs)
-    }
-}
-
-private struct ReimbursementRow: View {
-    let reimbursement: ProjectReimbursement
-    let currencyCode: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+
         HStack(spacing: 12) {
-            IconBubble(
-                systemName: reimbursement.isRecovered ? "checkmark.circle.fill" : "arrow.counterclockwise.circle",
-                tint: reimbursement.isRecovered ? .green : .orange
-            )
-            VStack(alignment: .leading, spacing: 2) {
-                Text(reimbursement.title).font(.subheadline.weight(.medium))
-                Text(reimbursement.isRecovered ? "Recovered" : "Not yet recovered")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.body.weight(.medium))
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(amount, format: .currency(code: currencyCode))
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
             }
-            Spacer()
-            Text(reimbursement.amount, format: .currency(code: currencyCode))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(reimbursement.isRecovered ? AppTheme.positiveText : AppTheme.accentText)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
-        .padding(.vertical, AppTheme.Spacing.xs)
+        .foregroundStyle(.primary)
+        .padding(.vertical, 12)
+        .frame(minHeight: 52)
+        .contentShape(.rect)
     }
 }
 
@@ -424,8 +422,6 @@ private struct AddInstallmentView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "banknote", title: "Schedule a payment", detail: "Use a percentage or a fixed amount. The due date helps you know when to follow up.")
-                    .listRowBackground(Color.clear)
                 TextField("Label (e.g. Advance, Milestone 1)", text: $label, prompt: Text("Label (e.g. Advance, Milestone 1)").foregroundStyle(AppTheme.muted))
 
                 Section {
@@ -454,15 +450,18 @@ private struct AddInstallmentView: View {
                 }
 
                 Section {
-                    Toggle("Due date", isOn: $hasDueDate)
-                    if hasDueDate {
-                        DatePicker("Due", selection: $dueDate, displayedComponents: [.date, .hourAndMinute])
+                    DisclosureGroup("Due date and note") {
+                        Toggle("Due date", isOn: $hasDueDate)
+                        if hasDueDate {
+                            DatePicker("Due", selection: $dueDate, displayedComponents: [.date, .hourAndMinute])
+                        }
+                        TextField("Note", text: $note, axis: .vertical)
                     }
-                    TextField("Note (optional)", text: $note, prompt: Text("Note (optional)").foregroundStyle(AppTheme.muted))
                 }
             }
-            .navigationTitle("Add Installment")
+            .navigationTitle("Add payment")
             .compactFormLayout()
+            .listSectionSpacing(22)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
@@ -496,7 +495,6 @@ private struct AddInstallmentView: View {
 }
 
 private struct EditInstallmentView: View {
-    let project: FreelanceProject
     @Bindable var installment: PaymentInstallment
 
     @Environment(\.modelContext) private var modelContext
@@ -509,9 +507,9 @@ private struct EditInstallmentView: View {
     @State private var isReceived: Bool
     @State private var receivedDate: Date
     @State private var note: String
+    @State private var showingDetails = false
 
-    init(project: FreelanceProject, installment: PaymentInstallment) {
-        self.project = project
+    init(installment: PaymentInstallment) {
         self.installment = installment
         _label = State(initialValue: installment.label)
         _amountText = State(initialValue: NSDecimalNumber(decimal: installment.amount).stringValue)
@@ -525,28 +523,42 @@ private struct EditInstallmentView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "pencil", title: "Update this payment", detail: "Correct its amount, due time, or the exact date and time received.")
-                    .listRowBackground(Color.clear)
-                TextField("Label", text: $label, prompt: Text("Label").foregroundStyle(AppTheme.muted))
-                HStack {
-                    Text("Amount")
-                    Spacer()
-                    TextField("0.00", text: $amountText, prompt: Text("0.00").foregroundStyle(AppTheme.muted))
-                        .multilineTextAlignment(.trailing)
-                        .keyboardType(.decimalPad)
+                Section {
+                    if isReceived {
+                        DatePicker("Received at", selection: $receivedDate, displayedComponents: [.date, .hourAndMinute])
+                        Button("Mark pending") { isReceived = false }
+                    } else {
+                        Button("Mark received") {
+                            receivedDate = .now
+                            isReceived = true
+                        }
+                    }
+                } header: {
+                    Text("Payment status")
                 }
-                Toggle("Due date", isOn: $hasDueDate)
-                if hasDueDate {
-                    DatePicker("Due", selection: $dueDate, displayedComponents: [.date, .hourAndMinute])
+
+                Section("Payment") {
+                    TextField("Label", text: $label)
+                    LabeledContent("Amount") {
+                        TextField("0.00", text: $amountText)
+                            .multilineTextAlignment(.trailing)
+                            .keyboardType(.decimalPad)
+                    }
                 }
-                Toggle("Received", isOn: $isReceived)
-                if isReceived {
-                    DatePicker("Received at", selection: $receivedDate, displayedComponents: [.date, .hourAndMinute])
+
+                Section {
+                    DisclosureGroup("Due date and note", isExpanded: $showingDetails) {
+                        Toggle("Due date", isOn: $hasDueDate)
+                        if hasDueDate {
+                            DatePicker("Due", selection: $dueDate, displayedComponents: [.date, .hourAndMinute])
+                        }
+                        TextField("Note", text: $note, axis: .vertical)
+                    }
                 }
-                TextField("Note (optional)", text: $note, prompt: Text("Note (optional)").foregroundStyle(AppTheme.muted))
             }
-            .navigationTitle("Edit Installment")
+            .navigationTitle("Payment details")
             .compactFormLayout()
+            .listSectionSpacing(22)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
@@ -562,10 +574,11 @@ private struct EditInstallmentView: View {
     private func save() {
         guard let amount = Decimal(string: amountText), amount > 0 else { return }
         installment.label = label.trimmingCharacters(in: .whitespaces)
+        if installment.amount != amount {
+            // A new amount may no longer match the original percentage.
+            installment.percentage = nil
+        }
         installment.amount = amount
-        // A directly-edited amount may no longer match the originally
-        // entered percentage, so drop it rather than show a stale figure.
-        installment.percentage = nil
         installment.dueDate = hasDueDate ? dueDate : nil
         installment.isReceived = isReceived
         installment.receivedDate = isReceived ? receivedDate : nil
@@ -584,73 +597,6 @@ private enum InstallmentEntryMode {
     case fixedAmount
 }
 
-/// Shown when tapping an installment row — marks it received (or, if
-/// already received, lets the date and time be corrected) at a moment the
-/// user picks rather than always silently stamping "now."
-private struct InstallmentReceivedView: View {
-    @Bindable var installment: PaymentInstallment
-
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var receivedDate: Date
-
-    init(installment: PaymentInstallment) {
-        self.installment = installment
-        _receivedDate = State(initialValue: installment.receivedDate ?? .now)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                FinanceFormIntro(icon: "checkmark.circle", title: installment.isReceived ? "Correct receipt time" : "Record when it arrived", detail: "Choose the actual date and time. You can change this later.")
-                    .listRowBackground(Color.clear)
-                Section {
-                    LabeledContent(installment.label, value: installment.amount.formatted(.currency(code: installment.project?.currencyCode ?? "USD")))
-                    DatePicker("Received at", selection: $receivedDate, displayedComponents: [.date, .hourAndMinute])
-                }
-
-                if installment.isReceived {
-                    Section {
-                        Button("Mark as Pending", role: .destructive) { markPending() }
-                    }
-                }
-            }
-            .navigationTitle(installment.isReceived ? "Edit Receipt" : "Mark Received")
-            .compactFormLayout()
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { markReceived() }
-                }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-        }
-    }
-
-    private func markReceived() {
-        installment.isReceived = true
-        installment.receivedDate = receivedDate
-        save()
-    }
-
-    private func markPending() {
-        installment.isReceived = false
-        installment.receivedDate = nil
-        save()
-    }
-
-    private func save() {
-        do {
-            try modelContext.save()
-        } catch {
-            print("MoneyIQ: failed to save installment received date: \(error)")
-        }
-        dismiss()
-    }
-}
-
 // MARK: - Reimbursements
 
 private struct AddReimbursementView: View {
@@ -667,9 +613,7 @@ private struct AddReimbursementView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "arrow.uturn.backward", title: "Track a client cost", detail: "Keep money you fronted separate from the payment for your work.")
-                    .listRowBackground(Color.clear)
-                TextField("What did you pay for? (e.g. Domain, VPS)", text: $title, prompt: Text("What did you pay for? (e.g. Domain, VPS)").foregroundStyle(AppTheme.muted))
+                TextField("Cost name", text: $title)
                 HStack {
                     Text("Amount")
                     Spacer()
@@ -677,11 +621,16 @@ private struct AddReimbursementView: View {
                         .multilineTextAlignment(.trailing)
                         .keyboardType(.decimalPad)
                 }
-                DatePicker("Paid at", selection: $date, displayedComponents: [.date, .hourAndMinute])
-                TextField("Note (optional)", text: $note, prompt: Text("Note (optional)").foregroundStyle(AppTheme.muted))
+                Section {
+                    DisclosureGroup("Date and note") {
+                        DatePicker("Paid at", selection: $date, displayedComponents: [.date, .hourAndMinute])
+                        TextField("Note", text: $note, axis: .vertical)
+                    }
+                }
             }
-            .navigationTitle("Add Reimbursement")
+            .navigationTitle("Log cost")
             .compactFormLayout()
+            .listSectionSpacing(22)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
@@ -725,6 +674,7 @@ private struct EditReimbursementView: View {
     @State private var isRecovered: Bool
     @State private var recoveredDate: Date
     @State private var note: String
+    @State private var showingDetails = false
 
     init(reimbursement: ProjectReimbursement) {
         self.reimbursement = reimbursement
@@ -739,25 +689,39 @@ private struct EditReimbursementView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "pencil", title: "Update this cost", detail: "Correct the amount or when the client paid you back.")
-                    .listRowBackground(Color.clear)
-                TextField("Title", text: $title, prompt: Text("Title").foregroundStyle(AppTheme.muted))
-                HStack {
-                    Text("Amount")
-                    Spacer()
-                    TextField("0.00", text: $amountText, prompt: Text("0.00").foregroundStyle(AppTheme.muted))
-                        .multilineTextAlignment(.trailing)
-                        .keyboardType(.decimalPad)
+                Section {
+                    if isRecovered {
+                        DatePicker("Recovered at", selection: $recoveredDate, displayedComponents: [.date, .hourAndMinute])
+                        Button("Mark as owed") { isRecovered = false }
+                    } else {
+                        Button("Mark recovered") {
+                            recoveredDate = .now
+                            isRecovered = true
+                        }
+                    }
+                } header: {
+                    Text("Reimbursement status")
                 }
-                DatePicker("Paid at", selection: $date, displayedComponents: [.date, .hourAndMinute])
-                Toggle("Recovered from client", isOn: $isRecovered)
-                if isRecovered {
-                    DatePicker("Recovered at", selection: $recoveredDate, displayedComponents: [.date, .hourAndMinute])
+
+                Section("Cost") {
+                    TextField("Name", text: $title)
+                    LabeledContent("Amount") {
+                        TextField("0.00", text: $amountText)
+                            .multilineTextAlignment(.trailing)
+                            .keyboardType(.decimalPad)
+                    }
                 }
-                TextField("Note (optional)", text: $note, prompt: Text("Note (optional)").foregroundStyle(AppTheme.muted))
+
+                Section {
+                    DisclosureGroup("Date and note", isExpanded: $showingDetails) {
+                        DatePicker("Paid at", selection: $date, displayedComponents: [.date, .hourAndMinute])
+                        TextField("Note", text: $note, axis: .vertical)
+                    }
+                }
             }
-            .navigationTitle("Edit Reimbursement")
+            .navigationTitle("Reimbursement details")
             .compactFormLayout()
+            .listSectionSpacing(22)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
@@ -814,8 +778,6 @@ private struct EditProjectView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "briefcase", title: "Refine the quote", detail: "Update the project details without changing its payment history.")
-                    .listRowBackground(Color.clear)
                 TextField("Project name", text: $name, prompt: Text("Project name").foregroundStyle(AppTheme.muted))
                 TextField("Client name (optional)", text: $clientName, prompt: Text("Client name (optional)").foregroundStyle(AppTheme.muted))
                 HStack {

@@ -45,15 +45,14 @@ struct ScreenshotImportView: View {
                         ReviewParsedTransactionView(
                             parsed: parsed,
                             categories: categories,
-                            onSave: { save(from: $0) },
-                            onCancel: { dismiss() }
+                            onSave: { save(from: $0) }
                         )
                     }
                 case .failed:
                     failedView
                 }
             }
-            .navigationTitle("Add from Screenshot")
+            .navigationTitle(stage == .review ? "Review expense" : "Import screenshot")
             .compactFormLayout()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -71,7 +70,7 @@ struct ScreenshotImportView: View {
                 .foregroundStyle(.secondary)
             Text("Pick a payment screenshot")
                 .font(.headline)
-            Text("From Google Pay, PhonePe, Paytm, your bank app, or a wallet. MoneyIQ reads it on-device — the image never leaves your device.")
+            Text("MoneyIQ reads the payment details on your device.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -80,11 +79,11 @@ struct ScreenshotImportView: View {
             Button {
                 isPickerPresented = true
             } label: {
-                Label("Choose Screenshot", systemImage: "photo.on.rectangle")
+                Label("Choose screenshot", systemImage: "photo.on.rectangle")
                     .frame(maxWidth: .infinity)
-                    .frame(height: 50)
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(PrimaryGlassButtonStyle())
+            .controlSize(.large)
             .photosPicker(isPresented: $isPickerPresented, selection: $pickerItem, matching: .screenshots)
             .padding(.horizontal, 32)
 
@@ -123,12 +122,12 @@ struct ScreenshotImportView: View {
             Spacer()
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 40))
-                .foregroundStyle(.orange)
+                .foregroundStyle(AppTheme.negativeText)
             Text(errorMessage ?? "Couldn't read that screenshot.")
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
-            Button("Try Another") {
+            Button("Choose another screenshot") {
                 pickerItem = nil
                 stage = .picking
             }

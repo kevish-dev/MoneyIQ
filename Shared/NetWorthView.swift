@@ -28,14 +28,13 @@ struct NetWorthView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Net Worth")
                         .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(.secondary)
                     Text(netWorth, format: .currency(code: currencyCode))
                         .font(.system(size: 32, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(AppTheme.Spacing.large)
-                .background(AppTheme.heroGradient, in: RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
+                .summaryGlass()
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .padding(.vertical, AppTheme.Spacing.small)
@@ -104,7 +103,6 @@ struct NetWorthView: View {
         HStack(spacing: 12) {
             IconBubble(
                 systemName: account.systemIconName,
-                tint: account.kind == .liability ? .red : AppTheme.accent,
                 diameter: 34
             )
             Text(account.name)

@@ -15,6 +15,9 @@ struct GoalsView: View {
     @State private var goalsPendingDelete: [SavingsGoal]?
     @State private var contributingGoal: SavingsGoal?
 
+    private var activeGoals: [SavingsGoal] { goals.filter { !$0.isComplete } }
+    private var completedGoals: [SavingsGoal] { goals.filter(\.isComplete) }
+
     private var currencyCode: String {
         authManager.currentAccount?.preferredCurrencyCode ?? "USD"
     }
@@ -22,51 +25,32 @@ struct GoalsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    goalsHeader
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    DashboardHeading(title: "Goals")
+                    Button { showingAddGoal = true } label: {
+                        Label("New savings goal", systemImage: "plus")
+                    }
+                    .buttonStyle(PrimaryGlassButtonStyle())
+                    .controlSize(.large)
+                    .accessibilityIdentifier("goals.new")
+
                     if goals.isEmpty {
-                        emptyState
+                        DashboardEmptyState(title: "No savings goals yet", message: "Set a target and track what you save toward it.")
                     } else {
-                        if let nextGoal = goals.filter({ !$0.isComplete }).min(by: { $0.targetDate < $1.targetDate }) {
-                            nextGoalCard(nextGoal)
+                        if !activeGoals.isEmpty {
+                            goalSection("In progress", goals: activeGoals)
                         }
-                        if goals.contains(where: { !$0.isComplete }) {
-                            sectionTitle("IN PROGRESS", count: goals.filter { !$0.isComplete }.count)
-                            ForEach(goals.filter { !$0.isComplete }) { goal in goalLink(goal) }
-                        }
-                        if goals.contains(where: \.isComplete) {
-                            sectionTitle("COMPLETED", count: goals.filter(\.isComplete).count)
-                            ForEach(goals.filter(\.isComplete)) { goal in goalLink(goal) }
+                        if !completedGoals.isEmpty {
+                            goalSection("Completed", goals: completedGoals)
                         }
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
-                .frame(maxWidth: 700)
-                .frame(maxWidth: .infinity)
+                .dashboardInsets()
             }
             .background(AppTheme.pageGradient.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    showingAddGoal = true
-                } label: {
-                    Label("New savings goal", systemImage: "plus")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-                .buttonStyle(.glassProminent)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 8)
-                .frame(maxWidth: 700)
-                .frame(maxWidth: .infinity)
-            }
-            .navigationTitle("Goals")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                    ProfileMenuButton(authManager: authManager, settings: settings, notifications: notifications, lockManager: lockManager)
-                }
+                DashboardToolbar(authManager: authManager, settings: settings, notifications: notifications, lockManager: lockManager)
             }
             .sheet(isPresented: $showingAddGoal) { AddGoalView(currencyCode: currencyCode) }
             .sheet(item: $contributingGoal) { goal in AddContributionView(goal: goal) }
@@ -88,65 +72,14 @@ struct GoalsView: View {
         }
     }
 
-    private var goalsHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("MAKE ROOM FOR WHAT'S NEXT")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .tracking(2)
-                .foregroundStyle(.white.opacity(0.78))
-            Text("Your goals,\nin motion.")
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-            HStack(spacing: 12) {
-                Label("\(goals.filter { !$0.isComplete }.count) active", systemImage: "circle.dotted")
-                Label("\(goals.filter(\.isComplete).count) reached", systemImage: "checkmark.seal")
+    private func goalSection(_ title: LocalizedStringKey, goals: [SavingsGoal]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).dashboardSectionTitle()
+            ForEach(goals) { goal in
+                if goal.id != goals.first?.id { Divider() }
+                goalLink(goal)
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.white)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(24)
-        .background(AppTheme.heroGradient, in: RoundedRectangle(cornerRadius: 26))
-    }
-
-    private func nextGoalCard(_ goal: SavingsGoal) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            Text("NEXT MILESTONE")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .tracking(1.5)
-                .foregroundStyle(AppTheme.accentText)
-            HStack {
-                Text(goal.name).font(.title3.bold())
-                Spacer()
-                Text(goal.targetDate, format: .dateTime.month(.abbreviated).day())
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            Text("\(goal.remainingAmount.formatted(.currency(code: goal.currencyCode))) to go")
-                .font(.subheadline)
-            HStack {
-                Text("\(goal.suggestedMonthlyContribution().formatted(.currency(code: goal.currencyCode)))/month keeps you on track")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            Button { contributingGoal = goal } label: {
-                Label("Add funds", systemImage: "plus")
-            }
-            .buttonStyle(.glassProminent)
-        }
-        .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-    }
-
-    private func sectionTitle(_ title: String, count: Int) -> some View {
-        HStack {
-            Text(title).tracking(1.6)
-            Spacer()
-            Text("\(count)")
-        }
-        .font(.system(size: 11, weight: .bold, design: .rounded))
-        .foregroundStyle(.secondary)
     }
 
     private func goalLink(_ goal: SavingsGoal) -> some View {
@@ -162,23 +95,6 @@ struct GoalsView: View {
         }
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "target")
-                .font(.system(size: 36))
-                .foregroundStyle(.secondary)
-            Text("No savings goals yet")
-                .font(.headline)
-            Text("Set a target — like \"Save ₹50,000 for a trip by December\" — and track your progress.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(24)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-    }
-
 }
 
 private struct GoalRow: View {
@@ -187,23 +103,30 @@ private struct GoalRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            IconBubble(systemName: goal.systemIconName, tint: goal.isComplete ? .green : AppTheme.accent)
+            IconBubble(systemName: goal.isComplete ? "checkmark" : goal.systemIconName, diameter: 36)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(goal.name).font(.subheadline.weight(.medium))
+                Text(goal.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 ProgressView(value: goal.progressFraction)
-                    .tint(goal.isComplete ? .green : .accentColor)
-                HStack {
-                    Text("\(goal.savedAmount.formatted(.currency(code: currencyCode))) of \(goal.targetAmount.formatted(.currency(code: currencyCode)))")
-                    Spacer()
-                    Text(goal.targetDate, format: .dateTime.month(.abbreviated).year())
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                    .tint(.primary)
+                    .accessibilityLabel("Goal progress")
+                Text("\(goal.savedAmount.formatted(.currency(code: currencyCode))) of \(goal.targetAmount.formatted(.currency(code: currencyCode)))")
+                    .monospacedDigit()
+                Text(goal.targetDate, format: .dateTime.month(.abbreviated).day().year())
             }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
-        .padding(16)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .foregroundStyle(.primary)
+        .padding(.vertical, 8)
+        .contentShape(.rect)
     }
 }
 
@@ -233,114 +156,53 @@ private struct GoalDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label(goal.name, systemImage: goal.systemIconName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
                     Text(goal.savedAmount, format: .currency(code: currencyCode))
-                        .font(.system(size: 38, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .font(.largeTitle.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
                     Text("of \(goal.targetAmount.formatted(.currency(code: currencyCode))) saved")
                         .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(.secondary)
                     ProgressView(value: goal.progressFraction)
-                        .tint(.white)
+                        .tint(.primary)
                     Text(goal.isComplete ? "Goal reached" : "\(goal.remainingAmount.formatted(.currency(code: currencyCode))) left by \(goal.targetDate.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                 }
-                .padding(22)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(AppTheme.heroGradient, in: RoundedRectangle(cornerRadius: 24))
+                .summaryGlass()
+
+                Button { showingContribute = true } label: {
+                    Label("Add funds", systemImage: "plus")
+                }
+                .buttonStyle(PrimaryGlassButtonStyle())
+                .controlSize(.large)
 
                 if !goal.isComplete {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("A steady way there").font(.headline)
-                            Text("\(goal.suggestedMonthlyContribution().formatted(.currency(code: currencyCode))) each month")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "calendar.badge.clock").foregroundStyle(AppTheme.accentText)
+                    LabeledContent {
+                        Text(goal.suggestedMonthlyContribution(), format: .currency(code: currencyCode))
+                            .monospacedDigit()
+                    } label: {
+                        Text("Suggested monthly savings")
                     }
-                    .padding(16)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                    .font(.subheadline)
                 }
 
+                contributionHistory
+                Divider()
                 LocalIntelligenceCard(
                     title: "Plan this goal",
                     subtitle: "Explore your pace with the on-device model",
                     facts: goalFacts,
                     suggestions: ["Am I on pace?", "What should I contribute next month?"]
                 )
-
-                HStack {
-                    Text("CONTRIBUTIONS").tracking(1.5)
-                    Spacer()
-                    Text("\(goal.contributions.count)")
-                }
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(.secondary)
-                if goal.contributions.isEmpty {
-                    Text("Your contributions will appear here. Add the first one to start tracking progress.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .padding(18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 18))
-                }
-                ForEach(goal.contributions.sorted { $0.date > $1.date }) { contribution in
-                    HStack(spacing: 12) {
-                        Image(systemName: "arrow.down.left")
-                            .foregroundStyle(AppTheme.positiveText)
-                            .frame(width: 34, height: 34)
-                            .glassEffect(.regular, in: .circle)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(contribution.date, format: .dateTime.month().day().year().hour().minute())
-                            if let note = contribution.note {
-                                Text(note).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        Text(contribution.amount, format: .currency(code: currencyCode)).fontWeight(.semibold)
-                    }
-                    .padding(14)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
-                    .onTapGesture { editingContribution = contribution }
-                    .contextMenu {
-                        Button {
-                            editingContribution = contribution
-                        } label: {
-                            Label("Edit", systemImage: "pencil")
-                        }
-                        Button(role: .destructive) {
-                            deletingContribution = contribution
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
-                }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 30)
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
+            .dashboardInsets()
         }
         .background(AppTheme.pageGradient.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) {
-            Button { showingContribute = true } label: {
-                Label("Add funds", systemImage: "plus")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-            }
-            .buttonStyle(.glassProminent)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 8)
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
-        }
         .navigationTitle(goal.name)
+
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem {
@@ -375,6 +237,52 @@ private struct GoalDetailView: View {
         }
     }
 
+    private var contributionHistory: some View {
+        let entries = goal.contributions.sorted { $0.date > $1.date }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Contributions").dashboardSectionTitle()
+            if goal.contributions.isEmpty {
+                Text("No contributions yet.").font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach(entries) { contribution in
+                if contribution.id != entries.first?.id { Divider() }
+                Button { editingContribution = contribution } label: {
+                    contributionRow(contribution)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens contribution for editing")
+                .contextMenu {
+                    Button { editingContribution = contribution } label: {
+                        Label("Edit", systemImage: "pencil")
+                    }
+                    Button(role: .destructive) { deletingContribution = contribution } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
+            }
+        }
+    }
+
+    private func contributionRow(_ contribution: SavingsContribution) -> some View {
+        HStack(spacing: 12) {
+            IconBubble(systemName: "arrow.down.left", diameter: 36)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(contribution.date, format: .dateTime.month().day().year().hour().minute())
+                if let note = contribution.note {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Text(contribution.amount, format: .currency(code: currencyCode))
+                .fontWeight(.semibold)
+                .monospacedDigit()
+        }
+        .foregroundStyle(.primary)
+        .padding(.vertical, 4)
+        .contentShape(.rect)
+    }
+
     private func delete(_ contribution: SavingsContribution) {
         goal.savedAmount -= contribution.amount
         modelContext.delete(contribution)
@@ -399,8 +307,6 @@ private struct AddContributionView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "plus.circle", title: "Put money toward \(goal.name)", detail: "Record the amount, time, and an optional note. Your progress updates immediately.")
-                    .listRowBackground(Color.clear)
                 HStack {
                     Text("Amount")
                     Spacer()
@@ -461,8 +367,6 @@ private struct EditContributionView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "pencil", title: "Correct a contribution", detail: "Changing the amount also updates the goal's saved total.")
-                    .listRowBackground(Color.clear)
                 HStack {
                     Text("Amount")
                     Spacer()
@@ -533,8 +437,6 @@ private struct EditGoalView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "target", title: "Shape your goal", detail: "Set a clear amount and date. MoneyIQ will show a monthly pace based on what you've saved.")
-                    .listRowBackground(Color.clear)
                 TextField("Goal name (e.g. Trip to Goa)", text: $name, prompt: Text("Goal name (e.g. Trip to Goa)").foregroundStyle(AppTheme.muted))
                 HStack {
                     Text("Target amount")
@@ -616,8 +518,6 @@ private struct AddGoalView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "target", title: "Choose what matters", detail: "A name, target amount, and date are enough to get started.")
-                    .listRowBackground(Color.clear)
                 TextField("Goal name (e.g. Trip to Goa)", text: $name, prompt: Text("Goal name (e.g. Trip to Goa)").foregroundStyle(AppTheme.muted))
                 HStack {
                     Text("Target amount")

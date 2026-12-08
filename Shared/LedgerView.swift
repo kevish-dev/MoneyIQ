@@ -2,14 +2,11 @@ import SwiftUI
 import SwiftData
 import MoneyIQCore
 
-/// Shared balances stay separate from the personal expense budget.
 struct LedgerView: View {
-    let authManager: AuthManager
-    let settings: AppSettingsStore
-    let notifications: NotificationScheduler
-    let lockManager: AppLockManager
+    let currencyCode: String
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query(sort: \LedgerContact.createdAt, order: .reverse) private var contacts: [LedgerContact]
 
     @State private var showingAddContact = false
@@ -40,10 +37,6 @@ struct LedgerView: View {
         case settled = "Settled"
 
         var id: String { rawValue }
-    }
-
-    private var currencyCode: String {
-        authManager.currentAccount?.preferredCurrencyCode ?? "USD"
     }
 
     private var displayedContacts: [LedgerContact] {
@@ -91,61 +84,19 @@ struct LedgerView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    heading
-                        .padding(.bottom, 21)
-                    if isSearchExpanded { searchField.padding(.bottom, 18) }
-                    if !contacts.isEmpty {
-                        summaryHeader
-                            .padding(.bottom, 24)
-                    }
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    DashboardHeading(title: "Split")
+                    if !contacts.isEmpty { summaryHeader }
                     quickActions
-                        .padding(.bottom, 29)
                     peopleSection
                 }
-                .frame(maxWidth: 720)
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
-                .frame(maxWidth: .infinity)
+                .dashboardInsets()
             }
-            .background(SplitDesign.paper.ignoresSafeArea())
-            .navigationTitle("")
+            .scrollDismissesKeyboard(.interactively)
+            .background(AppTheme.pageGradient.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text("M")
-                        .font(.system(size: 18, weight: .black, design: .rounded))
-                        .foregroundStyle(AppTheme.accentText)
-                        .accessibilityLabel("MoneyIQ Split")
-                }
-                ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isSearchExpanded.toggle()
-                            if !isSearchExpanded { searchText = "" }
-                        }
-                        isSearchFocused = isSearchExpanded
-                    } label: {
-                        Image(systemName: isSearchExpanded ? "xmark" : "magnifyingglass")
-                    }
-                    .accessibilityLabel(isSearchExpanded ? "Close search" : "Search people")
-                }
-                ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                    Menu {
-                        Picker("Sort people", selection: $sortOption) {
-                            ForEach(ContactSortOption.allCases) { option in
-                                Text(option.rawValue).tag(option)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                    }
-                    .accessibilityLabel("Sort people")
-                }
-                ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                    ProfileMenuButton(authManager: authManager, settings: settings, notifications: notifications, lockManager: lockManager)
-                }
+                DashboardToolbar()
             }
             .sheet(isPresented: $showingAddContact) { AddContactView() }
             .sheet(isPresented: $showingSplitBill) { SplitBillView(currencyCode: currencyCode) }
@@ -168,23 +119,6 @@ struct LedgerView: View {
         }
     }
 
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("SHARED MONEY")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .tracking(1.4)
-                .foregroundStyle(AppTheme.accentText)
-            Text("Split")
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .tracking(-0.9)
-                .foregroundStyle(SplitDesign.ink)
-            Text("Every balance, person by person.")
-                .font(.subheadline)
-                .foregroundStyle(SplitDesign.muted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var searchField: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
@@ -192,6 +126,7 @@ struct LedgerView: View {
             TextField("Search people", text: $searchText)
                 .focused($isSearchFocused)
                 .textInputAutocapitalization(.never)
+                .accessibilityIdentifier("split.peopleSearch")
             if !searchText.isEmpty {
                 Button { searchText = "" } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -201,112 +136,105 @@ struct LedgerView: View {
             }
         }
         .padding(.horizontal, 15)
-        .frame(height: 48)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .frame(minHeight: 48)
+        .glassEffect(.regular, in: .capsule)
+        .onAppear { isSearchFocused = true }
     }
 
     private var summaryHeader: some View {
         let summary = overallSummary
-        let net = summary.owedToYou - summary.youOwe
-        return VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text("OPEN BALANCES")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .tracking(1.3)
-                    .foregroundStyle(.white.opacity(0.7))
-                Spacer()
-                Image(systemName: "arrow.left.arrow.right")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.83))
-            }
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
 
-            HStack(alignment: .top, spacing: 12) {
-                summaryAmount("YOU'LL RECEIVE", amount: summary.owedToYou)
-                Rectangle()
-                    .fill(.white.opacity(0.19))
-                    .frame(width: 1, height: 55)
-                summaryAmount("YOU OWE", amount: summary.youOwe)
-            }
-
-            Text(net == 0 ? "Balances are even overall" : net > 0
-                 ? "Net \(SplitDesign.money(net, code: currencyCode)) to receive"
-                 : "Net \(SplitDesign.money(-net, code: currencyCode)) to pay")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.82))
+        return layout {
+            summaryAmount("Owed to you", amount: summary.owedToYou)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            summaryAmount("You owe", amount: summary.youOwe)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(22)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.heroGradient, in: RoundedRectangle(cornerRadius: 27, style: .continuous))
-        .shadow(color: AppTheme.emberRed.opacity(0.2), radius: 18, y: 10)
+        .summaryGlass()
     }
 
-    private func summaryAmount(_ title: String, amount: Decimal) -> some View {
+    private func summaryAmount(_ title: LocalizedStringKey, amount: Decimal) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 10, weight: .bold, design: .rounded))
-                .tracking(0.8)
-                .foregroundStyle(.white.opacity(0.69))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             Text(SplitDesign.money(amount, code: currencyCode))
-                .font(.system(size: 24, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .font(.title2.weight(.semibold))
+                .monospacedDigit()
                 .contentTransition(.numericText())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var quickActions: some View {
-        HStack(spacing: 11) {
-            Button { showingAddContact = true } label: {
-                actionContent("Add person", subtitle: "Start a balance", symbol: "person.badge.plus", filled: true)
-            }
-            .accessibilityIdentifier("split.addPerson")
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+
+        return layout {
             Button { showingSplitBill = true } label: {
-                actionContent("Split a bill", subtitle: "Share a payment", symbol: "person.3.fill", filled: false)
+                Label("Split a bill", systemImage: "person.2")
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(PrimaryGlassButtonStyle())
             .accessibilityIdentifier("split.splitBill")
+
+            Button { showingAddContact = true } label: {
+                Label("Add person", systemImage: "person.badge.plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .accessibilityIdentifier("split.addPerson")
         }
-        .buttonStyle(SplitTileButtonStyle())
+        .controlSize(.large)
     }
 
-    private func actionContent(_ title: String, subtitle: String, symbol: String, filled: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .frame(width: 36, height: 36)
-                .background(filled ? .white.opacity(0.17) : AppTheme.emberRed.opacity(0.1), in: RoundedRectangle(cornerRadius: 11))
-            Spacer(minLength: 8)
-            Text(title)
-                .font(.system(size: 15, weight: .bold, design: .rounded))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(subtitle)
-                .font(.caption2)
-                .foregroundStyle(filled ? .white.opacity(0.77) : SplitDesign.muted)
-                .lineLimit(1)
-                .padding(.top, 2)
+    private var peopleControls: some View {
+        HStack(spacing: 8) {
+            Button {
+                isSearchExpanded.toggle()
+                if !isSearchExpanded {
+                    isSearchFocused = false
+                    searchText = ""
+                }
+            } label: {
+                DashboardControlIcon(symbol: isSearchExpanded ? "xmark" : "magnifyingglass")
+            }
+            .accessibilityLabel(isSearchExpanded ? "Close search" : "Search people")
+
+            Menu {
+                Picker("Balance", selection: $balanceFilter) {
+                    ForEach(BalanceFilter.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                Picker("Sort", selection: $sortOption) {
+                    ForEach(ContactSortOption.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+            } label: {
+                DashboardControlIcon(symbol: balanceFilter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+            }
+            .accessibilityLabel("Sort and filter people")
+            .accessibilityValue(balanceFilter == .all ? "" : balanceFilter.rawValue)
         }
-        .foregroundStyle(filled ? .white : SplitDesign.ink)
-        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
-        .padding(15)
-        .background(filled ? AppTheme.emberRed : SplitDesign.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .buttonStyle(.plain)
     }
 
     private var peopleSection: some View {
         let rows = displayedContacts
         return VStack(alignment: .leading, spacing: 13) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("People")
-                    .font(.system(size: 21, weight: .bold, design: .rounded))
-                    .foregroundStyle(SplitDesign.ink)
+            HStack {
+                Text("People").dashboardSectionTitle()
                 Spacer()
-                Text("\(contacts.count) total")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(SplitDesign.muted)
+                if !contacts.isEmpty { peopleControls }
             }
 
-            if !contacts.isEmpty { filterChips }
+            if isSearchExpanded { searchField }
 
             if contacts.isEmpty {
                 emptyState
@@ -322,19 +250,14 @@ struct LedgerView: View {
                         balanceFilter = .all
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accentText)
+                    .foregroundStyle(Color.primary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 21))
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { contact in
                         if contact.id != rows.first?.id {
-                            Rectangle()
-                                .fill(AppTheme.separator)
-                                .frame(height: 1)
-                                .padding(.leading, 74)
+                            Divider().padding(.leading, 56)
                         }
                         NavigationLink {
                             LedgerContactDetailView(contact: contact, currencyCode: currencyCode)
@@ -352,64 +275,21 @@ struct LedgerView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 15)
-                .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
             }
         }
-    }
-
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
-                ForEach(BalanceFilter.allCases) { option in
-                    Button { withAnimation(.easeInOut(duration: 0.18)) { balanceFilter = option } } label: {
-                        Text(option.rawValue)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(balanceFilter == option ? .white : SplitDesign.muted)
-                            .padding(.horizontal, 13)
-                            .frame(height: 40)
-                            .background(balanceFilter == option ? AppTheme.emberRed : SplitDesign.card, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .contentMargins(.trailing, 3)
     }
 
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Image(systemName: "person.2.crop.square.stack")
-                .font(.system(size: 23, weight: .medium))
-                .foregroundStyle(AppTheme.accentText)
-                .frame(width: 46, height: 46)
-                .background(AppTheme.emberRed.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-            Text("No shared balances yet")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(SplitDesign.ink)
-            Text("Add a person to track money you pay for each other. Split bills and settlements will appear here.")
-                .font(.caption)
-                .foregroundStyle(SplitDesign.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 21))
+        DashboardEmptyState(
+            title: "No shared balances yet",
+            message: "Add someone to track a balance, or split a bill to get started."
+        )
     }
 
     private func deleteContact(_ contact: LedgerContact) {
         modelContext.delete(contact)
         do { try modelContext.save() }
         catch { print("MoneyIQ: failed to delete contact: \(error)") }
-    }
-}
-
-private struct SplitTileButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .opacity(configuration.isPressed ? 0.86 : 1)
-            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }
 
@@ -421,7 +301,7 @@ private struct ContactRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            SplitAvatar(name: contact.name, colorHex: contact.colorHex, size: 45)
+            SplitAvatar(name: contact.name, size: 45)
             VStack(alignment: .leading, spacing: 4) {
                 Text(contact.name)
                     .font(.subheadline.weight(.semibold))
@@ -429,13 +309,13 @@ private struct ContactRow: View {
                     .lineLimit(1)
                 Text(net > 0 ? "Owes you" : net < 0 ? "You owe" : "Settled up")
                     .font(.caption)
-                    .foregroundStyle(net > 0 ? SplitDesign.receive : net < 0 ? SplitDesign.pay : SplitDesign.muted)
+                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: 6)
             if net == 0 {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.title3)
-                    .foregroundStyle(SplitDesign.receive)
+                    .foregroundStyle(.secondary)
             } else {
                 Text(SplitDesign.money(abs(net), code: currencyCode))
                     .font(.subheadline.weight(.bold))
@@ -457,58 +337,32 @@ private struct ContactRow: View {
     }
 }
 
-private struct AddContactView: View {
+struct AddContactView: View {
+    var onCreate: (LedgerContact) -> Void = { _ in }
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var saveError: String?
-    @FocusState private var nameFocused: Bool
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    SplitSheetHeader(
-                        eyebrow: "New balance",
-                        title: "Add a person",
-                        message: "Keep what you pay for each other in one clear history.",
-                        symbol: "person.badge.plus"
-                    )
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("NAME")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                            .tracking(1)
-                            .foregroundStyle(SplitDesign.muted)
-                        TextField("Full name", text: $name)
-                            .font(.system(size: 19, weight: .medium, design: .rounded))
-                            .textContentType(.name)
-                            .textInputAutocapitalization(.words)
-                            .focused($nameFocused)
-                            .submitLabel(.done)
-                            .onSubmit(save)
-                    }
-                    .padding(18)
-                    .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 20))
-                }
-                .frame(maxWidth: 560)
-                .padding(20)
-                .frame(maxWidth: .infinity)
+            Form {
+                TextField("Full name", text: $name)
+                    .textContentType(.name)
+                    .textInputAutocapitalization(.words)
+                    .submitLabel(.done)
+                    .onSubmit(save)
             }
-            .background(SplitDesign.paper.ignoresSafeArea())
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Add person")
+            .compactFormLayout()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button("Add person", action: save)
-                    .buttonStyle(SplitPrimaryButtonStyle())
-                    .disabled(trimmedName.isEmpty)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .background(.regularMaterial)
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add", action: save).disabled(trimmedName.isEmpty)
+                }
             }
             .alert("Couldn't save person", isPresented: Binding(
                 get: { saveError != nil }, set: { if !$0 { saveError = nil } }
@@ -521,8 +375,15 @@ private struct AddContactView: View {
 
     private func save() {
         guard !trimmedName.isEmpty else { return }
-        modelContext.insert(LedgerContact(name: trimmedName))
-        do { try modelContext.save(); dismiss() }
-        catch { saveError = error.localizedDescription }
+        let contact = LedgerContact(name: trimmedName)
+        modelContext.insert(contact)
+        do {
+            try modelContext.save()
+            onCreate(contact)
+            dismiss()
+        } catch {
+            modelContext.delete(contact)
+            saveError = error.localizedDescription
+        }
     }
 }

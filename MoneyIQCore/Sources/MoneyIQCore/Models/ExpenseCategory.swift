@@ -23,8 +23,7 @@ public final class ExpenseCategory {
         self.createdAt = createdAt
     }
 
-    /// The eight default categories called out in the PRD. Call once at
-    /// first launch (see `PersistenceController.seedDefaultCategoriesIfNeeded`).
+    /// The original finance app's default categories.
     public static let defaults: [(name: String, icon: String)] = [
         ("Food", "fork.knife"),
         ("Travel", "airplane"),

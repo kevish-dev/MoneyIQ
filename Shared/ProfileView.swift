@@ -58,8 +58,8 @@ struct ProfileView: View {
                                     AvatarView(account: account, diameter: 54)
                                     Image(systemName: "pencil.circle.fill")
                                         .font(.system(size: 16))
-                                        .foregroundStyle(.white, AppTheme.accent)
-                                        .background(Circle().fill(.white))
+                                        .foregroundStyle(AppTheme.surface, Color.primary)
+                                        .background(AppTheme.surface, in: Circle())
                                         .offset(x: 2, y: 2)
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
@@ -74,6 +74,7 @@ struct ProfileView: View {
                             .padding(.vertical, AppTheme.Spacing.xs)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityHint("Opens avatar settings")
                     }
                 }
 
@@ -81,7 +82,7 @@ struct ProfileView: View {
                     NavigationLink {
                         NetWorthView(authManager: authManager)
                     } label: {
-                        Label("Net Worth", systemImage: "chart.pie.fill")
+                        Label("Net worth", systemImage: "chart.pie")
                     }
                     NavigationLink {
                         LiveActivitySettingsView(

@@ -8,6 +8,7 @@ struct LedgerContactDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingAddEntry = false
     @State private var settlementDraft: SettlementDraft?
     @State private var editingEntry: LedgerEntry?
@@ -65,48 +66,19 @@ struct LedgerContactDetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 24) {
                 personHeading
-                    .padding(.bottom, 20)
-                if isSearchExpanded { searchField.padding(.bottom, 18) }
                 balanceHero
-                    .padding(.bottom, 18)
                 quickActions
-                    .padding(.bottom, 30)
                 historySection
             }
-            .frame(maxWidth: 720)
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 34)
-            .frame(maxWidth: .infinity)
+            .dashboardInsets()
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(SplitDesign.paper.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isSearchExpanded.toggle()
-                        if !isSearchExpanded { searchText = "" }
-                    }
-                    isSearchFocused = isSearchExpanded
-                } label: {
-                    Image(systemName: isSearchExpanded ? "xmark" : "magnifyingglass")
-                }
-                .accessibilityLabel(isSearchExpanded ? "Close search" : "Search history")
-            }
-            ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                Menu {
-                    Picker("Sort history", selection: $sortOption) {
-                        ForEach(EntrySortOption.allCases) { option in
-                            Text(option.rawValue).tag(option)
-                        }
-                    }
-                } label: { Image(systemName: "arrow.up.arrow.down") }
-                    .accessibilityLabel("Sort history")
-            }
             ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
                 Menu {
                     Button { showingRename = true } label: {
@@ -157,21 +129,9 @@ struct LedgerContactDetailView: View {
     }
 
     private var personHeading: some View {
-        HStack(spacing: 14) {
-            SplitAvatar(name: contact.name, colorHex: contact.colorHex, size: 58)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("BALANCE WITH")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .tracking(1.2)
-                    .foregroundStyle(AppTheme.accentText)
-                Text(contact.name)
-                    .font(.system(size: 27, weight: .bold, design: .rounded))
-                    .foregroundStyle(SplitDesign.ink)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-            }
-            Spacer(minLength: 0)
-        }
+        Text(contact.name)
+            .font(.largeTitle.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var searchField: some View {
@@ -188,101 +148,73 @@ struct LedgerContactDetailView: View {
             }
         }
         .padding(.horizontal, 15)
-        .frame(height: 48)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .frame(minHeight: 48)
+        .glassEffect(.regular, in: .capsule)
+        .onAppear { isSearchFocused = true }
     }
 
     private var balanceHero: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("CURRENT BALANCE")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .tracking(1.3)
-                    .foregroundStyle(.white.opacity(0.71))
-                Spacer()
-                Image(systemName: net == 0 ? "checkmark.seal.fill" : "arrow.left.arrow.right")
-                    .foregroundStyle(.white.opacity(0.78))
+        VStack(alignment: .leading, spacing: 6) {
+            Text(net > 0 ? "Owed to you" : net < 0 ? "You owe" : "Current balance")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if net == 0 {
+                Text("Settled up").font(.title2.weight(.semibold))
+            } else {
+                Text(abs(net), format: .currency(code: currencyCode))
+                    .font(.largeTitle.weight(.semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
             }
-            Text(SplitDesign.money(abs(net), code: currencyCode))
-                .font(.system(size: 39, weight: .bold, design: .rounded))
-                .tracking(-1)
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .contentTransition(.numericText())
-                .padding(.top, 6)
-            Text(net > 0 ? "\(contact.name) owes you" : net < 0 ? "You owe \(contact.name)" : "All settled up")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.white.opacity(0.82))
         }
-        .padding(22)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.heroGradient, in: RoundedRectangle(cornerRadius: 27, style: .continuous))
-        .shadow(color: AppTheme.emberRed.opacity(0.2), radius: 18, y: 10)
+        .summaryGlass()
+        .accessibilityElement(children: .combine)
     }
 
     private var quickActions: some View {
-        HStack(spacing: 10) {
-            Button { showingAddEntry = true } label: {
-                Label("Add entry", systemImage: "plus")
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-            }
-            .buttonStyle(SplitPrimaryButtonStyle())
-            .accessibilityIdentifier("split.addEntry")
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 8))
 
+        return layout {
             if let suggestion = settlementSuggestion {
                 Button {
                     settlementDraft = SettlementDraft(amount: suggestion.amount, direction: suggestion.direction)
                 } label: {
-                    Label("Settle up", systemImage: "checkmark.circle")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(AppTheme.accentText)
+                    Label("Settle up", systemImage: "checkmark")
                         .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 17))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PrimaryGlassButtonStyle())
                 .accessibilityIdentifier("split.settleUp")
+                addEntryButton.buttonStyle(.glass)
+            } else {
+                addEntryButton.buttonStyle(PrimaryGlassButtonStyle())
             }
         }
+        .controlSize(.large)
+    }
+
+    private var addEntryButton: some View {
+        Button { showingAddEntry = true } label: {
+            Label("Add entry", systemImage: "plus")
+                .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("split.addEntry")
     }
 
     private var historySection: some View {
         let rows = displayedEntries
         return VStack(alignment: .leading, spacing: 13) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("History")
-                    .font(.system(size: 21, weight: .bold, design: .rounded))
-                    .foregroundStyle(SplitDesign.ink)
+            HStack {
+                Text("History").dashboardSectionTitle()
                 Spacer()
-                Text("\(contact.entries.count) entries")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(SplitDesign.muted)
+                if !contact.entries.isEmpty { historyControls }
             }
 
-            if !contact.entries.isEmpty { filterChips }
+            if isSearchExpanded { searchField }
 
             if contact.entries.isEmpty {
-                VStack(alignment: .leading, spacing: 9) {
-                    Image(systemName: "text.book.closed")
-                        .font(.system(size: 23, weight: .medium))
-                        .foregroundStyle(AppTheme.accentText)
-                        .frame(width: 46, height: 46)
-                        .background(AppTheme.emberRed.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-                    Text("Nothing recorded yet")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(SplitDesign.ink)
-                    Text("Add what either of you paid to see the balance change here.")
-                        .font(.caption)
-                        .foregroundStyle(SplitDesign.muted)
-                    Button("Add the first entry") { showingAddEntry = true }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.accentText)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 21))
+                DashboardEmptyState(title: "No entries yet", message: "Record what either of you paid to update the balance.")
             } else if rows.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("No matching entries")
@@ -295,19 +227,14 @@ struct LedgerContactDetailView: View {
                         directionFilter = .all
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accentText)
+                    .foregroundStyle(Color.primary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 21))
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { entry in
                         if entry.id != rows.first?.id {
-                            Rectangle()
-                                .fill(AppTheme.separator)
-                                .frame(height: 1)
-                                .padding(.leading, 66)
+                            Divider()
                         }
                         Button { editingEntry = entry } label: {
                             EntryRow(entry: entry, currencyCode: currencyCode)
@@ -324,28 +251,41 @@ struct LedgerContactDetailView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 15)
-                .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
             }
         }
     }
 
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
-                ForEach(EntryDirectionFilter.allCases) { option in
-                    Button { withAnimation(.easeInOut(duration: 0.18)) { directionFilter = option } } label: {
-                        Text(option.rawValue)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(directionFilter == option ? .white : SplitDesign.muted)
-                            .padding(.horizontal, 13)
-                            .frame(height: 40)
-                            .background(directionFilter == option ? AppTheme.emberRed : SplitDesign.card, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
+    private var historyControls: some View {
+        HStack(spacing: 8) {
+            Button {
+                isSearchExpanded.toggle()
+                if !isSearchExpanded {
+                    isSearchFocused = false
+                    searchText = ""
                 }
+            } label: {
+                DashboardControlIcon(symbol: isSearchExpanded ? "xmark" : "magnifyingglass")
             }
+            .accessibilityLabel(isSearchExpanded ? "Close search" : "Search history")
+
+            Menu {
+                Picker("Direction", selection: $directionFilter) {
+                    ForEach(EntryDirectionFilter.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                Picker("Sort", selection: $sortOption) {
+                    ForEach(EntrySortOption.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+            } label: {
+                DashboardControlIcon(symbol: directionFilter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+            }
+            .accessibilityLabel("Sort and filter history")
+            .accessibilityValue(directionFilter == .all ? "" : directionFilter.rawValue)
         }
+        .buttonStyle(.plain)
     }
 
     private func delete(_ entry: LedgerEntry) {
@@ -373,53 +313,42 @@ private struct EntryRow: View {
     let entry: LedgerEntry
     let currencyCode: String
 
-    private var directionText: String {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var direction: String {
         entry.direction == .iPaid ? "You paid" : "They paid"
     }
 
-    private var amountText: String {
-        (entry.direction == .iPaid ? "+" : "−") + SplitDesign.money(entry.amount, code: currencyCode)
-    }
-
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: entry.isSettlement ? "checkmark" : entry.direction == .iPaid ? "arrow.up.right" : "arrow.down.left")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(entry.direction == .iPaid ? SplitDesign.receive : SplitDesign.pay)
-                .frame(width: 42, height: 42)
-                .background((entry.direction == .iPaid ? SplitDesign.receive : SplitDesign.pay).opacity(0.1), in: RoundedRectangle(cornerRadius: 13))
+        let title = entry.note.flatMap { $0.isEmpty ? nil : $0 } ?? (entry.isSettlement ? "Settlement" : direction)
+        let date = entry.date.formatted(.dateTime.month(.abbreviated).day().year())
+        let detail = entry.isSettlement && title != "Settlement" ? "Settlement · \(date)" : date
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.note?.isEmpty == false ? entry.note! : entry.isSettlement ? "Settlement" : directionText)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SplitDesign.ink)
-                    .lineLimit(1)
-                Text(directionText)
-                    .font(.caption2)
-                    .foregroundStyle(SplitDesign.muted)
-                Text(entry.date.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
-                    .font(.caption2)
-                    .foregroundStyle(SplitDesign.muted)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(amountText)
-                    .font(.subheadline.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(SplitDesign.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if entry.isSettlement {
-                    Text("SETTLEMENT")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
-                        .tracking(0.7)
-                        .foregroundStyle(AppTheme.accentText)
+        HStack(spacing: 12) {
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.body.weight(.medium)).lineLimit(2)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text((entry.direction == .iPaid ? "+" : "−") + entry.amount.formatted(.currency(code: currencyCode)))
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .accessibilityLabel("\(direction) \(entry.amount.formatted(.currency(code: currencyCode)))")
             }
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
-        .padding(.vertical, 13)
-        .contentShape(Rectangle())
+        .foregroundStyle(.primary)
+        .padding(.vertical, 12)
+        .frame(minHeight: 52)
+        .contentShape(.rect)
     }
 }
 
@@ -435,6 +364,7 @@ private struct LedgerEntryEditorView: View {
     @State private var note: String
     @State private var date: Date
     @State private var isSettlement: Bool
+    @State private var showingDetails = false
     @State private var saveError: String?
 
     init(
@@ -468,37 +398,48 @@ private struct LedgerEntryEditorView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    SplitSheetHeader(
-                        eyebrow: entry == nil ? (isSettlement ? "Settle a balance" : "New history") : "Update history",
-                        title: entry == nil ? (isSettlement ? "Settle up" : "Add an entry") : "Edit entry",
-                        message: "Record money that moved between you and \(contact.name).",
-                        symbol: isSettlement ? "checkmark.circle" : "arrow.left.arrow.right"
-                    )
-
-                    amountCard
-                    directionCard
-                    balancePreview
-                    detailsCard
+            Form {
+                Section {
+                    LabeledContent(currencyCode) {
+                        TextField("0.00", text: $amountText)
+                            .font(.title2.weight(.semibold).monospacedDigit())
+                            .multilineTextAlignment(.trailing)
+                            .keyboardType(.decimalPad)
+                            .accessibilityLabel("Amount")
+                    }
+                    Picker("Paid by", selection: $direction) {
+                        Text("You").tag(LedgerDirection.iPaid)
+                        Text(contact.name).tag(LedgerDirection.theyPaid)
+                    }
+                } header: {
+                    Text("Amount")
+                } footer: {
+                    if let projectedBalance {
+                        if projectedBalance == 0 {
+                            Text("After saving: settled up")
+                        } else {
+                            Text("After saving: \(SplitDesign.balanceDescription(projectedBalance, name: contact.name)) \(SplitDesign.money(abs(projectedBalance), code: currencyCode))")
+                        }
+                    }
                 }
-                .frame(maxWidth: 560)
-                .padding(20)
-                .frame(maxWidth: .infinity)
+
+                Section {
+                    DisclosureGroup("Entry details", isExpanded: $showingDetails) {
+                        TextField("Note", text: $note, axis: .vertical)
+                        DatePicker("Date", selection: $date, displayedComponents: [.date, .hourAndMinute])
+                        Toggle("Settlement", isOn: $isSettlement)
+                    }
+                }
             }
-            .background(SplitDesign.paper.ignoresSafeArea())
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(entry == nil ? (isSettlement ? "Settle up" : "Add entry") : "Edit entry")
+            .compactFormLayout()
+            .listSectionSpacing(22)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button(entry == nil ? (isSettlement ? "Record settlement" : "Add entry") : "Save changes", action: save)
-                    .buttonStyle(SplitPrimaryButtonStyle())
-                    .disabled(amount == nil)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .background(.regularMaterial)
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled(amount == nil)
+                }
             }
             .alert("Couldn't save entry", isPresented: Binding(
                 get: { saveError != nil }, set: { if !$0 { saveError = nil } }
@@ -506,108 +447,6 @@ private struct LedgerEntryEditorView: View {
                 Button("OK", role: .cancel) { saveError = nil }
             } message: { Text(saveError ?? "Please try again.") }
         }
-    }
-
-    private var amountCard: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            fieldLabel("AMOUNT")
-            HStack(alignment: .firstTextBaseline, spacing: 9) {
-                Text(currencyCode)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(AppTheme.accentText)
-                TextField("0.00", text: $amountText)
-                    .font(.system(size: 31, weight: .bold, design: .rounded))
-                    .keyboardType(.decimalPad)
-                    .foregroundStyle(SplitDesign.ink)
-                    .accessibilityLabel("Amount")
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 20))
-    }
-
-    private var directionCard: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            fieldLabel("WHO PAID?")
-            HStack(spacing: 9) {
-                directionChoice(.iPaid, title: "I paid", symbol: "arrow.up.right")
-                directionChoice(.theyPaid, title: "They paid", symbol: "arrow.down.left")
-            }
-            Text(direction == .iPaid
-                 ? "Money went from you to \(contact.name)."
-                 : "Money came from \(contact.name) to you.")
-                .font(.caption)
-                .foregroundStyle(SplitDesign.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 20))
-    }
-
-    private func directionChoice(_ value: LedgerDirection, title: String, symbol: String) -> some View {
-        Button { direction = value } label: {
-            HStack(spacing: 7) {
-                Image(systemName: symbol)
-                Text(title)
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(direction == value ? .white : SplitDesign.ink)
-            .frame(maxWidth: .infinity)
-            .frame(height: 43)
-            .background(direction == value ? AppTheme.emberRed : SplitDesign.paper, in: RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(direction == value ? .isSelected : [])
-    }
-
-    private var detailsCard: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            VStack(alignment: .leading, spacing: 8) {
-                fieldLabel("WHAT FOR?")
-                TextField("Borrowed cash, dinner, shopping…", text: $note)
-                    .font(.subheadline)
-                    .textInputAutocapitalization(.sentences)
-            }
-            Rectangle().fill(AppTheme.separator).frame(height: 1)
-            DatePicker("WHEN", selection: $date, displayedComponents: [.date, .hourAndMinute])
-                .font(.subheadline.weight(.medium))
-            Rectangle().fill(AppTheme.separator).frame(height: 1)
-            Toggle("Mark as a settlement", isOn: $isSettlement)
-                .font(.subheadline.weight(.medium))
-                .tint(AppTheme.emberRed)
-        }
-        .padding(18)
-        .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 20))
-    }
-
-    private var balancePreview: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            fieldLabel("BALANCE AFTER THIS ENTRY")
-            if let projectedBalance {
-                Text(SplitDesign.money(abs(projectedBalance), code: currencyCode))
-                    .font(.system(size: 25, weight: .bold, design: .rounded))
-                    .foregroundStyle(SplitDesign.ink)
-                Text(SplitDesign.balanceDescription(projectedBalance, name: contact.name))
-                    .font(.caption)
-                    .foregroundStyle(projectedBalance > 0 ? SplitDesign.receive : projectedBalance < 0 ? SplitDesign.pay : SplitDesign.muted)
-            } else {
-                Text("Enter an amount to preview the balance.")
-                    .font(.subheadline)
-                    .foregroundStyle(SplitDesign.muted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(AppTheme.emberRed.opacity(0.07), in: RoundedRectangle(cornerRadius: 20))
-    }
-
-    private func fieldLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 10, weight: .bold, design: .rounded))
-            .tracking(1.1)
-            .foregroundStyle(SplitDesign.muted)
     }
 
     private func save() {
@@ -652,46 +491,20 @@ struct RenameContactView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    SplitSheetHeader(
-                        eyebrow: "Person details",
-                        title: "Rename person",
-                        message: "The balance and history stay with this person.",
-                        symbol: "pencil"
-                    )
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("NAME")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                            .tracking(1)
-                            .foregroundStyle(SplitDesign.muted)
-                        TextField("Full name", text: $name)
-                            .font(.system(size: 19, weight: .medium, design: .rounded))
-                            .textContentType(.name)
-                            .textInputAutocapitalization(.words)
-                            .submitLabel(.done)
-                            .onSubmit(save)
-                    }
-                    .padding(18)
-                    .background(SplitDesign.card, in: RoundedRectangle(cornerRadius: 20))
-                }
-                .frame(maxWidth: 560)
-                .padding(20)
-                .frame(maxWidth: .infinity)
+            Form {
+                TextField("Full name", text: $name)
+                    .textContentType(.name)
+                    .textInputAutocapitalization(.words)
+                    .submitLabel(.done)
+                    .onSubmit(save)
             }
-            .background(SplitDesign.paper.ignoresSafeArea())
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Rename person")
+            .compactFormLayout()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button("Save name", action: save)
-                    .buttonStyle(SplitPrimaryButtonStyle())
-                    .disabled(trimmedName.isEmpty)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .background(.regularMaterial)
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled(trimmedName.isEmpty)
+                }
             }
             .alert("Couldn't rename person", isPresented: Binding(
                 get: { saveError != nil }, set: { if !$0 { saveError = nil } }

@@ -2,12 +2,7 @@ import SwiftUI
 import Charts
 import MoneyIQCore
 
-/// The Insights hero card: a big current-period total over a smooth trend
-/// line, with a calendar-icon toggle between a trailing 6-month view and a
-/// trailing 5-year view, and a scrubbable speech-bubble tooltip on the line
-/// itself — matches the design reference's balance-card pattern (dark
-/// red-to-orange gradient, "+X% this period" pill, white tooltip bubble with
-/// a black percent badge and a pointer tail).
+/// Spending trend with a monthly or yearly range and a scrubbable data point.
 struct SpendTrendCard: View {
     enum Granularity: String, CaseIterable, Identifiable {
         case monthly = "Monthly"
@@ -38,7 +33,7 @@ struct SpendTrendCard: View {
     private var calendar: Calendar { .current }
 
     private struct Point: Identifiable {
-        let id = UUID()
+        var id: Date { date }
         let date: Date
         let total: Decimal
     }
@@ -72,72 +67,73 @@ struct SpendTrendCard: View {
         granularity == .monthly ? selectedMonthPercentChange : selectedYearPercentChange
     }
 
-    private var hasAnySpend: Bool { points.contains { $0.total > 0 } }
+    private var hasAnySpend: Bool { points.contains { $0.total != 0 } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
             Text(headerTotal, format: .currency(code: currencyCode))
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+                .font(.largeTitle.weight(.semibold))
+                .monospacedDigit()
                 .contentTransition(.numericText())
 
             if !hasAnySpend {
                 Text("No spending yet.")
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .frame(height: 150)
+                    .foregroundStyle(.secondary)
             } else {
                 chart
                     .frame(height: 160)
             }
         }
-        .padding(AppTheme.Spacing.large)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.heroGradientVertical, in: RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
-        .shadow(color: AppTheme.emberRed.opacity(0.3), radius: 16, y: 10)
+        .summaryGlass()
         .animation(.easeInOut(duration: 0.3), value: headerTotal)
         .animation(.spring(duration: 0.4, bounce: 0.25), value: granularity)
     }
 
     private var header: some View {
-        HStack {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(granularity == .monthly ? "Monthly spending" : "Yearly spending")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Menu {
+                    Picker("Range", selection: $granularity) {
+                        ForEach(Granularity.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                } label: {
+                    Label(granularity.rawValue, systemImage: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Chart range")
+                .accessibilityValue(granularity.rawValue)
+            }
+
             if let headerPercentChange {
                 Label(
-                    headerPercentChange.formatted(.percent.precision(.fractionLength(1))) + " this \(granularity == .monthly ? "month" : "year")",
-                    systemImage: headerPercentChange >= 0 ? "arrow.up.right" : "arrow.down.right"
+                    headerPercentChange.formatted(.percent.precision(.fractionLength(1))) + " vs. previous \(granularity == .monthly ? "month" : "year")",
+                    systemImage: headerPercentChange == 0 ? "minus" : headerPercentChange > 0 ? "arrow.up.right" : "arrow.down.right"
                 )
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .glassEffect(.regular.tint(.white.opacity(0.12)), in: .capsule)
-                .foregroundStyle(.white)
-            }
-            Spacer()
-            Menu {
-                Picker("Range", selection: $granularity) {
-                    ForEach(Granularity.allCases) { option in
-                        Text(option.rawValue).tag(option)
-                    }
-                }
-            } label: {
-                Image(systemName: "calendar")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(10)
-                    .glassEffect(.regular.tint(.white.opacity(0.12)), in: .circle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
     }
 
     private var chart: some View {
-        Chart(points) { point in
+        let chartPoints = points
+
+        return Chart(chartPoints) { point in
             AreaMark(
                 x: .value("Period", point.date),
                 y: .value("Spend", NSDecimalNumber(decimal: point.total).doubleValue)
             )
             .foregroundStyle(
-                LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Color.primary.opacity(0.16), Color.primary.opacity(0.02)], startPoint: .top, endPoint: .bottom)
             )
             .interpolationMethod(.catmullRom)
 
@@ -145,20 +141,20 @@ struct SpendTrendCard: View {
                 x: .value("Period", point.date),
                 y: .value("Spend", NSDecimalNumber(decimal: point.total).doubleValue)
             )
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             .interpolationMethod(.catmullRom)
 
-            if let highlightedIndex, points.indices.contains(highlightedIndex), points[highlightedIndex].id == point.id {
+            if let highlightedIndex, chartPoints.indices.contains(highlightedIndex), chartPoints[highlightedIndex].id == point.id {
                 PointMark(
                     x: .value("Period", point.date),
                     y: .value("Spend", NSDecimalNumber(decimal: point.total).doubleValue)
                 )
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .symbolSize(90)
 
                 RuleMark(x: .value("Period", point.date))
-                    .foregroundStyle(Color.white.opacity(0.25))
+                    .foregroundStyle(Color.primary.opacity(0.25))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
         }
@@ -167,7 +163,8 @@ struct SpendTrendCard: View {
                 AxisValueLabel {
                     if let date = value.as(Date.self) {
                         Text(granularity == .monthly ? date.formatted(.dateTime.month(.abbreviated)) : date.formatted(.dateTime.year()))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .font(.caption)
+                            .foregroundStyle(Color.primary.opacity(0.72))
                     }
                 }
             }
@@ -178,16 +175,19 @@ struct SpendTrendCard: View {
                 Rectangle()
                     .fill(.clear)
                     .contentShape(Rectangle())
-                    // `.simultaneousGesture` so this chart's drag doesn't
-                    // steal the enclosing ScrollView's vertical pan — same
-                    // reasoning as `InteractiveSpendChart`.
+                    // Let vertical drags scroll the page without changing the month.
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
-                                updateSelection(at: value.location, proxy: proxy, geometry: geometry)
+                                if isChartSelection(value.translation) {
+                                    updateSelection(at: value.location, proxy: proxy, geometry: geometry)
+                                } else {
+                                    scrubIndex = nil
+                                }
                             }
-                            .onEnded { _ in
-                                if granularity == .monthly, let scrubIndex, points.indices.contains(scrubIndex) {
+                            .onEnded { value in
+                                if isChartSelection(value.translation), granularity == .monthly,
+                                   let scrubIndex, points.indices.contains(scrubIndex) {
                                     onSelectMonth(points[scrubIndex].date)
                                 }
                                 withAnimation(.easeOut(duration: 0.2)) { scrubIndex = nil }
@@ -223,6 +223,10 @@ struct SpendTrendCard: View {
         granularity == .monthly ? date.formatted(.dateTime.month(.wide).year()) : date.formatted(.dateTime.year())
     }
 
+    private func isChartSelection(_ translation: CGSize) -> Bool {
+        abs(translation.height) <= 8 || abs(translation.width) >= abs(translation.height)
+    }
+
     private func percentChange(at index: Int) -> Double? {
         guard index > 0, points.indices.contains(index - 1) else { return nil }
         let previous = points[index - 1].total
@@ -233,7 +237,8 @@ struct SpendTrendCard: View {
 
     private func updateSelection(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
         guard !points.isEmpty else { return }
-        let origin = geometry[proxy.plotAreaFrame].origin
+        guard let plotFrame = proxy.plotFrame else { return }
+        let origin = geometry[plotFrame].origin
         let xPosition = location.x - origin.x
         guard let date: Date = proxy.value(atX: xPosition) else { return }
         guard let closest = points.indices.min(by: {
@@ -245,9 +250,7 @@ struct SpendTrendCard: View {
     }
 }
 
-/// The white speech-bubble tooltip shown while scrubbing the trend line —
-/// amount + a black "vs. previous period" percent badge, a period label,
-/// and a small pointer tail.
+/// Amount and period shown while scrubbing the trend line.
 private struct SpendTrendTooltip: View {
     let amount: Decimal
     let currencyCode: String
@@ -260,7 +263,7 @@ private struct SpendTrendTooltip: View {
                 HStack(spacing: 8) {
                     Text(amount, format: .currency(code: currencyCode))
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.primary)
                     if let percentChange {
                         Label(
                             percentChange.formatted(.percent.precision(.fractionLength(1))),
@@ -269,21 +272,21 @@ private struct SpendTrendTooltip: View {
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(.black, in: Capsule())
-                        .foregroundStyle(.white)
+                        .background(.primary.opacity(0.1), in: Capsule())
+                        .foregroundStyle(.primary)
                     }
                 }
                 Text(periodLabel)
                     .font(.caption)
-                    .foregroundStyle(.black.opacity(0.55))
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
 
             TooltipTriangle()
-                .fill(.white)
+                .fill(AppTheme.surface)
                 .frame(width: 14, height: 8)
         }
     }

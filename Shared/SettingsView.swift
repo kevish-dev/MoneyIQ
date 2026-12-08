@@ -9,6 +9,7 @@ struct SettingsView: View {
     let lockManager: AppLockManager
 
     @Query(sort: \ExpenseTransaction.date) private var transactions: [ExpenseTransaction]
+    @State private var confirmingSignOut = false
     @State private var notificationDeniedAlertKind: NotificationToggleKind?
 
     private enum NotificationToggleKind {
@@ -18,14 +19,18 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            securitySection
+            accountSection
             notificationsSection
             importSection
+            securitySection
             dataSection
-            accountSection
+            Section {
+                Button("Sign out", role: .destructive) { confirmingSignOut = true }
+            }
         }
         .navigationTitle("Settings")
         .compactFormLayout()
+        .listSectionSpacing(22)
         .alert(
             "Notifications are off",
             isPresented: Binding(
@@ -37,6 +42,13 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Turn on notifications for MoneyIQ in Settings to enable reminders.")
+        }
+        .confirmationDialog("Sign out of MoneyIQ?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { authManager.signOut() }
+            Button("Cancel", role: .cancel) {}
+        }
+        .onChange(of: settings.weeklySummaryWeekday) {
+            if settings.isWeeklySummaryEnabled { rescheduleWeeklySummary() }
         }
         .task {
             if settings.isWeeklySummaryEnabled {
@@ -91,7 +103,7 @@ struct SettingsView: View {
             NavigationLink {
                 RemindersView(authManager: authManager, notifications: notifications)
             } label: {
-                Label("Custom Payment Reminders", systemImage: "bell.badge")
+                Label("Payment reminders", systemImage: "bell.badge")
             }
         } header: {
             Text("Notifications")
@@ -131,14 +143,14 @@ struct SettingsView: View {
     private var accountSection: some View {
         Section {
             if let account = authManager.currentAccount {
-                LabeledContent("Name", value: "\(account.firstName) \(account.lastName)")
-                LabeledContent("Email", value: account.email)
-            }
-            Button("Sign Out", role: .destructive) {
-                authManager.signOut()
+                NavigationLink {
+                    MonthlyIncomeForm(account: account)
+                } label: {
+                    LabeledContent("Monthly income", value: account.monthlyIncome?.formatted(.currency(code: account.preferredCurrencyCode)) ?? "Not set")
+                }
             }
         } header: {
-            Text("Account")
+            Text("Finances")
         }
     }
 
@@ -234,6 +246,84 @@ struct SettingsView: View {
     private func openSystemNotificationSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) {
             UIApplication.shared.open(url)
+        }
+    }
+}
+
+struct MonthlyIncomeView: View {
+    let account: UserAccount
+
+    var body: some View {
+        NavigationStack {
+            MonthlyIncomeForm(account: account, showsCancel: true)
+        }
+    }
+}
+
+private struct MonthlyIncomeForm: View {
+    let account: UserAccount
+    let showsCancel: Bool
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var incomeText: String
+    @State private var showingSaveError = false
+
+    init(account: UserAccount, showsCancel: Bool = false) {
+        self.account = account
+        self.showsCancel = showsCancel
+        _incomeText = State(initialValue: account.monthlyIncome?.formatted(.number.grouping(.never).precision(.fractionLength(0...38))) ?? "")
+    }
+
+    private var isEmpty: Bool { incomeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var amount: Decimal? { try? Decimal(incomeText, format: .number, lenient: false) }
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent(account.preferredCurrencyCode) {
+                    TextField("0.00", text: $incomeText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityLabel("Monthly income")
+                        .accessibilityIdentifier("settings.monthlyIncome")
+                }
+            } footer: {
+                Text("MoneyIQ uses this amount to estimate your balance at the end of the month. Clear it to remove the estimate.")
+            }
+        }
+        .navigationTitle("Monthly income")
+        .compactFormLayout()
+        .toolbar {
+            if showsCancel {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save", action: save)
+                    .disabled(!isEmpty && !(amount.map { $0 >= 0 } ?? false))
+            }
+        }
+        .alert("Couldn't save your income", isPresented: $showingSaveError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your previous income amount is still saved. Try again.")
+        }
+    }
+
+    private func save() {
+        let newAmount = isEmpty ? nil : amount
+        guard isEmpty || (newAmount.map { $0 >= 0 } ?? false) else { return }
+
+        let previousAmount = account.monthlyIncome
+        account.monthlyIncome = newAmount
+        do {
+            try modelContext.save()
+            dismiss()
+        } catch {
+            account.monthlyIncome = previousAmount
+            showingSaveError = true
         }
     }
 }

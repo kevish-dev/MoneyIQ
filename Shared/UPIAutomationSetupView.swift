@@ -7,7 +7,7 @@ struct UPIAutomationSetupView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Image(systemName: "arrow.down.message.fill")
                         .font(.system(size: 28))
-                        .foregroundStyle(AppTheme.accentText)
+                        .foregroundStyle(Color.primary)
                     Text("Log UPI debits from bank messages")
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.ink)
@@ -22,7 +22,7 @@ struct UPIAutomationSetupView: View {
                     Text("SET UP ON THIS IPHONE")
                         .font(.caption.weight(.bold))
                         .tracking(1.2)
-                        .foregroundStyle(AppTheme.accentText)
+                        .foregroundStyle(Color.primary)
                     step(1, "Open Shortcuts → Automation", "Create a personal automation with the Message trigger.")
                     step(2, "Filter your bank alerts", "Choose the bank sender if available, then set “Message Contains” to UPI. Select Run Immediately or turn off confirmation. Allow running while locked if Shortcuts asks.")
                     step(3, "Add MoneyIQ’s action", "Choose “Import UPI Debit”. Set “Bank message” to Shortcut Input, selecting its Content or message text if Shortcuts shows a choice.")
@@ -49,7 +49,7 @@ struct UPIAutomationSetupView: View {
         HStack(alignment: .top, spacing: 13) {
             Text("\(number)")
                 .font(.subheadline.bold())
-                .foregroundStyle(AppTheme.accentText)
+                .foregroundStyle(Color.primary)
                 .frame(width: 30, height: 30)
                 .glassEffect(.regular, in: .circle)
             VStack(alignment: .leading, spacing: 3) {

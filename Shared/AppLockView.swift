@@ -39,10 +39,9 @@ struct AppLockView: View {
                     )
                     .font(.system(size: 16, weight: .semibold))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 54)
                 }
-                .buttonStyle(.glassProminent)
-                .tint(.accentColor)
+                .buttonStyle(PrimaryGlassButtonStyle())
+                .controlSize(.large)
                 .disabled(lockManager.isAuthenticating)
                 .padding(.horizontal, 32)
                 .padding(.bottom, 40)

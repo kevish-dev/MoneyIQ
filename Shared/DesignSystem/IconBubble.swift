@@ -6,7 +6,7 @@ import SwiftUI
 /// so every list row across tabs looks consistent.
 struct IconBubble: View {
     let systemName: String
-    var tint: Color = AppTheme.accent
+    var tint: Color = Color.primary
     var diameter: CGFloat = 40
 
     var body: some View {

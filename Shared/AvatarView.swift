@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import PhotosUI
 import MoneyIQCore
 
@@ -11,6 +12,7 @@ import UIKit
 struct AvatarView: View {
     let account: UserAccount?
     var diameter: CGFloat = 40
+    var tint = Color.primary
 
     var body: some View {
         Group {
@@ -22,7 +24,7 @@ struct AvatarView: View {
                     .clipShape(Circle())
             } else if let emoji = account?.avatarEmoji, !emoji.isEmpty {
                 Circle()
-                    .fill(AppTheme.accent.opacity(0.15))
+                    .fill(tint.opacity(0.15))
                     .frame(width: diameter, height: diameter)
                     .overlay {
                         Text(emoji)
@@ -30,12 +32,12 @@ struct AvatarView: View {
                     }
             } else {
                 Circle()
-                    .fill(AppTheme.accent.opacity(0.15))
+                    .fill(tint.opacity(0.15))
                     .frame(width: diameter, height: diameter)
                     .overlay {
                         Text(initials)
                             .font(.system(size: diameter * 0.4, weight: .semibold))
-                            .foregroundStyle(AppTheme.accent)
+                            .foregroundStyle(tint)
                     }
             }
         }
@@ -176,7 +178,7 @@ struct AvatarPickerView: View {
     }
 
     private func backgroundColor(isSelected: Bool) -> Color {
-        isSelected ? AppTheme.accent.opacity(0.18) : .clear
+        isSelected ? Color.primary.opacity(0.18) : .clear
     }
 
     private func setEmoji(_ emoji: String) {

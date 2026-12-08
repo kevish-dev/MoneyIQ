@@ -21,26 +21,33 @@ struct LocalIntelligenceCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(AppTheme.accentText)
-                    .frame(width: 38, height: 38)
-                    .glassEffect(.regular.tint(AppTheme.accent.opacity(0.13)), in: .circle)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Text("ON DEVICE")
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .tracking(1)
-                    .foregroundStyle(AppTheme.accentText)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .glassEffect(.regular, in: .capsule)
-            }
+        DisclosureGroup {
+            questions
+                .padding(.top, 12)
+        } label: {
+            Label(title, systemImage: "sparkles")
+                .font(.subheadline.weight(.semibold))
+        }
+        .padding(.vertical, 8)
+        .onChange(of: facts) { _, _ in
+            generationTask?.cancel()
+            activeRequestID = nil
+            isThinking = false
+            answer = nil
+            errorMessage = nil
+        }
+        .onDisappear {
+            generationTask?.cancel()
+            activeRequestID = nil
+            isThinking = false
+        }
+    }
+
+    private var questions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
 
             if availability == .ready {
                 if let answer {
@@ -67,14 +74,14 @@ struct LocalIntelligenceCard: View {
 
                 HStack(spacing: 8) {
                     TextField("Ask about this data", text: $question, prompt: Text("Ask about this data").foregroundStyle(AppTheme.muted))
-                        .tint(AppTheme.accentText)
+                        .tint(Color.primary)
                         .submitLabel(.send)
                         .onSubmit { ask(question) }
                     Button { ask(question) } label: {
                         if isThinking { ProgressView() }
                         else { Image(systemName: "arrow.up").fontWeight(.bold) }
                     }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(PrimaryGlassButtonStyle())
                     .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isThinking)
                     .accessibilityLabel("Ask MoneyIQ")
                 }
@@ -87,26 +94,12 @@ struct LocalIntelligenceCard: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: AppTheme.cardCornerRadius))
-        .onChange(of: facts) { _, _ in
-            generationTask?.cancel()
-            activeRequestID = nil
-            isThinking = false
-            answer = nil
-            errorMessage = nil
-        }
-        .onDisappear {
-            generationTask?.cancel()
-            activeRequestID = nil
-            isThinking = false
-        }
     }
 
     private var unavailableMessage: String {
         switch availability {
         case .ready: return ""
-        case .deviceNotEligible: return "Apple Intelligence isn't available on this device. The calculated insights below still work."
+        case .deviceNotEligible: return "Apple Intelligence isn't available on this device. The calculated insights are still available."
         case .disabled: return "Enable Apple Intelligence in Settings to ask questions about this data."
         case .downloading: return "The on-device model is getting ready. Try again later."
         }

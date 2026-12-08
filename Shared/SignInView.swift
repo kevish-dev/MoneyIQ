@@ -14,8 +14,8 @@ struct SignInView: View {
                 VStack(spacing: 14) {
                     MLogoView(size: 84)
 
-                    Text("Welcome to MoneyIQ")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                    Text("MoneyIQ")
+                        .font(.largeTitle.weight(.semibold))
 
                     Text("Sign in to start tracking your spending")
                         .font(.subheadline)
@@ -32,7 +32,8 @@ struct SignInView: View {
                         gitHubButton
                     }
                 }
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 24)
+                .frame(maxWidth: 440)
 
                 if let error = authManager.lastError {
                     Text(error.localizedDescription)
@@ -56,10 +57,9 @@ struct SignInView: View {
         }
         .overlay {
             if authManager.isSigningIn {
-                ProgressView()
-                    .controlSize(.large)
-                    .glassEffect()
+                ProgressView("Signing in…")
                     .padding(24)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
             }
         }
     }
@@ -112,10 +112,8 @@ struct SignInView: View {
             HStack(spacing: 12) {
                 icon()
                 Text(title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(labelColor)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 8)
                 if !available {
                     Image(systemName: "lock.fill")
@@ -124,7 +122,8 @@ struct SignInView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .frame(height: 54)
+            .padding(.vertical, 12)
+            .frame(minHeight: 54)
         }
         .buttonStyle(.glassProminent)
         .tint(tint)

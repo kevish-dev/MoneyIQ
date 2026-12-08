@@ -1,23 +1,25 @@
 # AGENTS.md — context for AI agents working on MoneyIQ
 
+> Current scope: the app ships only Split and Projects. `project.yml` lists the
+> active app sources and `MoneyIQCore/Package.swift` defines its active core
+> and tests. Keep the existing SwiftData schema and default store settings
+> so in-place upgrades preserve records. The PRD and the project history
+> below describe the previous finance app.
+
 This file exists so another AI agent (or a future session of yourself) can
 pick up this project cold. It's a snapshot of *why things are the way they
 are*, not just what the code does — the code itself is the source of truth
 for behavior; this is for the reasoning behind it.
 
-Read [finance-app-prd.md](finance-app-prd.md) first — it's the actual
-product spec with phase ordering and dependency reasoning. This file is the
-delta between "what the PRD says" and "what's actually true after building
-it," plus the engineering conventions this repo follows.
+Read [README.md](README.md) for the current app and build steps.
+[finance-app-prd.md](finance-app-prd.md) is the previous product spec.
 
 ## What this project is
 
-A privacy-conscious, native Apple personal finance app (iPhone + iPad;
-iOS only — there is no Mac app). SwiftUI, SwiftData, no backend server. See the PRD for the full
-product vision; see [README.md](README.md) for what's actually built and
-how to run it.
+A native app for splitting money and tracking freelance projects on iPhone
+and iPad. SwiftUI, SwiftData, local storage.
 
-## Project status (as of the last commit touching this file)
+## Historical project status before the scope change
 
 **Every PRD phase (1–7) that doesn't strictly need CloudKit is done.**
 What's left — shared/family budgets, Handoff, cross-device sync, and push

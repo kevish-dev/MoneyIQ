@@ -11,7 +11,31 @@ let package = Package(
         .library(name: "MoneyIQCore", targets: ["MoneyIQCore"])
     ],
     targets: [
-        .target(name: "MoneyIQCore"),
-        .testTarget(name: "MoneyIQCoreTests", dependencies: ["MoneyIQCore"])
+        .target(
+            name: "MoneyIQCore",
+            exclude: [
+                "Auth", "Backup", "Import", "Intents", "Settings", "Widgets",
+                "Insights/BudgetEngine.swift",
+                "Insights/InsightsEngine.swift",
+                "Insights/LocalFinanceIntelligence.swift",
+                "LiveActivity/BudgetLiveActivityManager.swift"
+            ]
+        ),
+        .testTarget(
+            name: "MoneyIQCoreTests",
+            dependencies: ["MoneyIQCore"],
+            exclude: [
+                "BackupManagerTests.swift",
+                "BudgetEngineTests.swift",
+                "InsightsEngineTests.swift",
+                "LocalFinanceIntelligenceTests.swift",
+                "ReceiptImagePipelineTests.swift",
+                "ReceiptParserTests.swift",
+                "ShareImportInboxTests.swift",
+                "UPIPaymentMessageParserTests.swift",
+                "WidgetRouteTests.swift",
+                "WidgetSnapshotTests.swift"
+            ]
+        )
     ]
 )

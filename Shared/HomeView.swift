@@ -10,11 +10,13 @@ struct HomeView: View {
     @Binding var expenseActionRequest: WidgetRoute?
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query(sort: \ExpenseTransaction.date, order: .reverse) private var transactions: [ExpenseTransaction]
     @Query private var categories: [ExpenseCategory]
     @Query(sort: \Budget.createdAt, order: .reverse) private var budgets: [Budget]
     @Query(sort: \SavingsGoal.targetDate) private var goals: [SavingsGoal]
 
+    @State private var showingBudgetEditor = false
     @State private var showingAddTransaction = false
     @State private var showingScreenshotImport = false
     @State private var autoPresentScreenshotPicker = false
@@ -85,13 +87,12 @@ struct HomeView: View {
         categoryFilter != nil || billsOnly
     }
 
-    private var monthSectionTitle: String {
-        Date.now.formatted(.dateTime.month(.wide).year())
-    }
+    private var currencyCode: String { account?.preferredCurrencyCode ?? "USD" }
+    private var stackExpenseActions: Bool { dynamicTypeSize >= .xxLarge }
 
     private var homeSnapshot: WidgetSnapshot {
         WidgetSnapshotBuilder.make(
-            currencyCode: account?.preferredCurrencyCode ?? "USD",
+            currencyCode: currencyCode,
             budget: budgets.first,
             transactions: transactions
         )
@@ -111,53 +112,8 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    homeHeader
-                        .padding(.bottom, 21)
-
-                    if isSearchExpanded {
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(.secondary)
-                            TextField("Search transactions", text: $searchText)
-                                .focused($isSearchFocused)
-                                .submitLabel(.search)
-                                .textInputAutocapitalization(.never)
-                            if !searchText.isEmpty {
-                                Button { searchText = "" } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .accessibilityLabel("Clear search")
-                            }
-                        }
-                        .padding(.horizontal, 15)
-                        .frame(height: 48)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 16))
-                        .padding(.bottom, 18)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-
-                    BudgetCardView(currencyCode: account?.preferredCurrencyCode ?? "USD")
-                        .padding(.bottom, 27)
-
-                    quickActions
-                        .padding(.bottom, 27)
-
-                    atAGlance
-                        .padding(.bottom, 28)
-
-                    recentActivity
-                }
-                .frame(maxWidth: 720)
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
-                .frame(maxWidth: .infinity)
-            }
-            .background(AppTheme.pageGradient.ignoresSafeArea())
-            .navigationTitle("")
+            overview
+            .navigationTitle("MoneyIQ")
             .navigationBarTitleDisplayMode(.inline)
             .alert(
                 "Delete Transaction?",
@@ -173,66 +129,18 @@ struct HomeView: View {
                 Text("This can't be undone.")
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text("M")
-                        .font(.system(size: 18, weight: .black, design: .rounded))
-                        .foregroundStyle(AppTheme.accentText)
-                        .accessibilityLabel("MoneyIQ Home")
-                }
-                ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isSearchExpanded.toggle()
-                            if !isSearchExpanded { searchText = "" }
-                        }
-                        isSearchFocused = isSearchExpanded
-                    } label: {
-                        Image(systemName: isSearchExpanded ? "xmark" : "magnifyingglass")
-                    }
-                    .accessibilityLabel(isSearchExpanded ? "Close search" : "Search transactions")
-                }
-                ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                    Menu {
-                        Picker("Sort", selection: $sortOption) {
-                            ForEach(TransactionSortOption.allCases) { option in
-                                Text(option.rawValue).tag(option)
-                            }
-                        }
-
-
-                        Menu("Category") {
-                            Button {
-                                categoryFilter = nil
-                            } label: {
-                                categoryMenuLabel(name: "All categories", isSelected: categoryFilter == nil)
-                            }
-                            ForEach(categories) { category in
-                                Button {
-                                    categoryFilter = category
-                                } label: {
-                                    categoryMenuLabel(name: category.name, isSelected: categoryFilter?.id == category.id)
-                                }
-                            }
-                        }
-
-                        Toggle(isOn: $billsOnly) {
-                            Label("Bills only", systemImage: "doc.text")
-                        }
-                    } label: {
-                        Image(systemName: isFiltering
-                            ? "line.3.horizontal.decrease.circle.fill"
-                            : "line.3.horizontal.decrease.circle")
-                    }
-                }
-                ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
+                ToolbarItem(placement: .topBarTrailing) {
                     ProfileMenuButton(authManager: authManager, settings: settings, notifications: notifications, lockManager: lockManager)
                 }
             }
             .sheet(item: $editingTransaction) { transaction in
-                EditTransactionView(transaction: transaction, categories: categories)
+                ExpenseEditorView(transaction: transaction, categories: categories, currencyCode: currencyCode)
             }
             .sheet(isPresented: $showingAddTransaction) {
-                AddTransactionView(categories: categories)
+                ExpenseEditorView(categories: categories, currencyCode: currencyCode)
+            }
+            .sheet(isPresented: $showingBudgetEditor) {
+                BudgetEditView(budget: budgets.first, currencyCode: currencyCode)
             }
             .onAppear { handleRequestedExpenseAction() }
             .onChange(of: expenseActionRequest) { _, _ in handleRequestedExpenseAction() }
@@ -286,242 +194,285 @@ struct HomeView: View {
         }
     }
 
-    private var homeHeader: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .tracking(1.4)
-                .foregroundStyle(AppTheme.accentText)
-            Text("\(greeting), \(account?.firstName ?? "there")")
-                .font(.system(size: 29, weight: .bold, design: .rounded))
-                .tracking(-0.7)
-                .foregroundStyle(AppTheme.ink)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
+    private var overview: some View {
+        List {
+            BudgetCardView(budget: budgets.first, transactions: transactions, currencyCode: currencyCode) {
+                showingBudgetEditor = true
+            }
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
 
-    private var greeting: String {
-        switch Calendar.current.component(.hour, from: .now) {
-        case 5..<12: "Good morning"
-        case 12..<17: "Good afternoon"
-        default: "Good evening"
+            quickActions
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 8, trailing: 20))
+
+            atAGlance
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
+
+            recentTransactions
         }
+        .listStyle(.plain)
+        .listSectionSpacing(.compact)
+        .scrollDismissesKeyboard(.interactively)
+        .frame(maxWidth: 740)
+        .frame(maxWidth: .infinity)
+        .background(Color(uiColor: .systemBackground))
     }
 
     private var quickActions: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            Text("Quick actions")
-                .font(.system(size: 19, weight: .bold, design: .rounded))
-                .foregroundStyle(AppTheme.ink)
+        let layout = stackExpenseActions
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
 
-            Button { showingAddTransaction = true } label: {
-                HStack(spacing: 13) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 18, weight: .bold))
-                        .frame(width: 39, height: 39)
-                        .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Log an expense")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                        Text("Enter details manually")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    Spacer()
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.85))
+        return layout {
+            if !budgets.isEmpty {
+                Button {
+                    showingBudgetEditor = true
+                } label: {
+                    actionLabel("Edit Budget", symbol: "slider.horizontal.3")
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .background(AppTheme.emberRed, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .buttonStyle(.bordered)
+                .tint(HomePalette.accent)
             }
-            .buttonStyle(HomeActionPressStyle())
-            .accessibilityIdentifier("home.logExpense")
 
-            HStack(spacing: 11) {
-                secondaryAction(
-                    title: "Paste expense",
-                    subtitle: "From clipboard",
-                    symbol: "doc.on.clipboard.fill",
-                    identifier: "home.pasteExpense"
-                ) { pasteFromClipboard() }
+            Menu {
+                Button {
+                    showingAddTransaction = true
+                } label: {
+                    Label("Enter Manually", systemImage: "square.and.pencil")
+                }
+                .accessibilityIdentifier("home.logExpense")
 
-                secondaryAction(
-                    title: "Add screenshot",
-                    subtitle: "Read a payment",
-                    symbol: "photo.on.rectangle.angled",
-                    identifier: "home.screenshotExpense"
-                ) {
+                Button {
+                    pasteFromClipboard()
+                } label: {
+                    Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
+                }
+                .disabled(isReadingClipboard)
+                .accessibilityIdentifier("home.pasteExpense")
+
+                Button {
                     autoPresentScreenshotPicker = true
                     showingScreenshotImport = true
+                } label: {
+                    Label("From Screenshot", systemImage: "text.viewfinder")
                 }
+                .accessibilityIdentifier("home.screenshotExpense")
+            } label: {
+                actionLabel("Add Expense", symbol: "plus")
+                    .foregroundStyle(.white)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(HomePalette.actionFill)
+            .accessibilityIdentifier("home.addExpense")
         }
     }
 
-    private func secondaryAction(
-        title: String,
-        subtitle: String,
-        symbol: String,
-        identifier: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 0) {
-                Image(systemName: symbol)
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(AppTheme.accentText)
-                    .frame(width: 34, height: 34)
-                    .background(AppTheme.emberRed.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
-                Spacer(minLength: 8)
-                Text(title)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.top, 2)
-            }
-            .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
-            .padding(14)
-            .glassEffect(.regular, in: .rect(cornerRadius: 19))
-        }
-        .buttonStyle(HomeActionPressStyle())
-        .accessibilityIdentifier(identifier)
+    private func actionLabel(_ title: LocalizedStringKey, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .labelStyle(.titleAndIcon)
+            .font(.subheadline.weight(.medium))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 40)
     }
 
     private var atAGlance: some View {
         let snapshot = homeSnapshot
-        return VStack(alignment: .leading, spacing: 11) {
-            Text("At a glance")
-                .font(.system(size: 19, weight: .bold, design: .rounded))
-                .foregroundStyle(AppTheme.ink)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
 
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("SPENT TODAY")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .tracking(1)
-                        .foregroundStyle(AppTheme.accentText)
-                    Text(snapshot.todaySpent, format: .currency(code: snapshot.currencyCode).precision(.fractionLength(0)))
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .foregroundStyle(AppTheme.ink)
-                        .contentTransition(.numericText())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                    Text("Your daily total")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Rectangle()
-                    .fill(AppTheme.separator)
-                    .frame(width: 1, height: 58)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("TOP CATEGORY")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .tracking(1)
-                        .foregroundStyle(AppTheme.accentText)
-                    Text(snapshot.topCategoryName ?? "No category yet")
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
-                        .foregroundStyle(AppTheme.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text(snapshot.topCategoryName == nil
-                         ? "This month"
-                         : snapshot.topCategoryAmount.formatted(.currency(code: snapshot.currencyCode).precision(.fractionLength(0))) + " this month")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        return layout {
+            homeMetric("Spent today") {
+                Text(snapshot.todaySpent, format: .currency(code: currencyCode))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
             }
-            .padding(18)
-            .glassEffect(.regular, in: .rect(cornerRadius: 21))
+
+            homeMetric("Top category") {
+                Text(snapshot.topCategoryName ?? "None yet")
+            } detail: {
+                if snapshot.topCategoryName != nil {
+                    Text(snapshot.topCategoryAmount, format: .currency(code: currencyCode))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
+        .padding(.vertical, 4)
     }
 
-    private var recentActivity: some View {
+    private func homeMetric<Value: View, Detail: View>(
+        _ title: LocalizedStringKey,
+        @ViewBuilder value: () -> Value,
+        @ViewBuilder detail: () -> Detail = { EmptyView() }
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            value()
+                .font(.title3.weight(.semibold))
+            detail()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var recentTransactions: some View {
         let rows = displayedTransactions
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Recent activity")
-                    .font(.system(size: 21, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.ink)
-                Spacer()
-                Text(monthSectionTitle)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+
+        return Section {
+            if isSearchExpanded {
+                searchField
+                    .listRowSeparator(.hidden)
             }
 
             if currentMonthTransactions.isEmpty {
-                VStack(alignment: .leading, spacing: 9) {
-                    Image(systemName: "receipt")
-                        .font(.system(size: 23, weight: .light))
-                        .foregroundStyle(AppTheme.accentText)
-                        .frame(width: 42, height: 42)
-                        .background(AppTheme.emberRed.opacity(0.1), in: RoundedRectangle(cornerRadius: 13))
-                    Text("Your month starts here")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Add an expense to see your activity and budget progress.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Button("Log your first expense") { showingAddTransaction = true }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.accentText)
-                        .padding(.top, 3)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .glassEffect(.regular, in: .rect(cornerRadius: 21))
+                Text("No transactions this month.")
+                    .foregroundStyle(.secondary)
             } else if rows.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("No matching expenses")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Try a different search or clear the filters.")
-                        .font(.caption)
+                    Text("No matching transactions.")
                         .foregroundStyle(.secondary)
                     Button("Clear search and filters") {
                         searchText = ""
                         categoryFilter = nil
                         billsOnly = false
                     }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accentText)
+                    .buttonStyle(.bordered)
+                    .tint(HomePalette.accent)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .glassEffect(.regular, in: .rect(cornerRadius: 21))
+                .padding(.vertical, 6)
             } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(rows) { transaction in
-                        if transaction.id != rows.first?.id {
-                            Rectangle()
-                                .fill(AppTheme.separator)
-                                .frame(height: 1)
-                                .padding(.leading, 70)
+                ForEach(rows) { transaction in
+                    TransactionRow(
+                        transaction: transaction,
+                        currencyCode: currencyCode,
+                        onEdit: { editingTransaction = transaction },
+                        onDelete: { deletingTransaction = transaction }
+                    )
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            deletingTransaction = transaction
+                        } label: {
+                            Label("Delete", systemImage: "trash")
                         }
-                        TransactionRow(
-                            transaction: transaction,
-                            currencyCode: account?.preferredCurrencyCode ?? "USD",
-                            onEdit: { editingTransaction = transaction },
-                            onDelete: { deletingTransaction = transaction }
-                        )
+                        Button {
+                            editingTransaction = transaction
+                        } label: {
+                            Label("Edit", systemImage: "pencil")
+                        }
+                        .tint(HomePalette.actionFill)
                     }
                 }
-                .padding(.horizontal, 15)
-                .glassEffect(.regular, in: .rect(cornerRadius: 21))
+            }
+        } header: {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    transactionsTitle
+                    Spacer(minLength: 8)
+                    activityControls
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    transactionsTitle
+                    activityControls
+                }
             }
         }
+    }
+
+    private var transactionsTitle: some View {
+        Text("Recent transactions")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color(uiColor: .label))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var activityControls: some View {
+        HStack(spacing: 8) {
+            Button {
+                isSearchExpanded.toggle()
+                if !isSearchExpanded {
+                    isSearchFocused = false
+                    searchText = ""
+                }
+            } label: {
+                transactionControlIcon(isSearchExpanded ? "xmark" : "magnifyingglass")
+            }
+            .accessibilityLabel(isSearchExpanded ? "Close search" : "Search transactions")
+
+            Menu {
+                Picker("Sort", selection: $sortOption) {
+                    ForEach(TransactionSortOption.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+
+                Menu("Category") {
+                    Button {
+                        categoryFilter = nil
+                    } label: {
+                        categoryMenuLabel(name: "All categories", isSelected: categoryFilter == nil)
+                    }
+                    ForEach(categories) { category in
+                        Button {
+                            categoryFilter = category
+                        } label: {
+                            categoryMenuLabel(name: category.name, isSelected: categoryFilter?.id == category.id)
+                        }
+                    }
+                }
+
+                Toggle(isOn: $billsOnly) {
+                    Label("Bills only", systemImage: "doc.text")
+                }
+            } label: {
+                transactionControlIcon(isFiltering
+                    ? "line.3.horizontal.decrease.circle.fill"
+                    : "line.3.horizontal.decrease")
+            }
+            .accessibilityLabel("Sort and filter transactions")
+            .accessibilityValue(isFiltering ? "Filters active" : "")
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func transactionControlIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(HomePalette.accent)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search transactions", text: $searchText)
+                .focused($isSearchFocused)
+                .submitLabel(.search)
+                .textInputAutocapitalization(.never)
+            if !searchText.isEmpty {
+                Button { searchText = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .frame(minHeight: 48)
+        .background(Color(uiColor: .secondarySystemFill), in: .capsule)
+        .onAppear { isSearchFocused = true }
     }
 
     private var liveActivityState: BudgetActivityAttributes.ContentState? {
@@ -621,15 +572,6 @@ private enum ClipboardProblem: Identifiable {
     }
 }
 
-private struct HomeActionPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .opacity(configuration.isPressed ? 0.88 : 1)
-            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
-    }
-}
-
 /// A tappable activity row. The long-press menu keeps delete close by
 /// without making it easy to trigger accidentally.
 private struct TransactionRow: View {
@@ -638,56 +580,26 @@ private struct TransactionRow: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+
         Button(action: onEdit) {
             HStack(spacing: 12) {
-                IconBubble(systemName: transaction.category?.systemIconName ?? "creditcard", tint: AppTheme.emberRed, diameter: 42)
+                IconBubble(systemName: transaction.category?.systemIconName ?? "creditcard", tint: HomePalette.accent)
+                    .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(transaction.merchantName ?? transaction.category?.name ?? "Uncategorized")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(AppTheme.ink)
-                            .lineLimit(1)
-                        if transaction.isAutoImported {
-                            Image(systemName: "text.viewfinder")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        if transaction.editedAt != nil {
-                            Image(systemName: "pencil.circle.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Text(relativeTimeText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if let note = transaction.note, !note.isEmpty {
-                        Text(note)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(amountText)
-                        .font(.subheadline.weight(.bold))
-                        .monospacedDigit()
-                        .foregroundStyle(AppTheme.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if transaction.isBillLike {
-                        Text("BILL")
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
-                            .tracking(0.8)
-                            .foregroundStyle(AppTheme.accentText)
-                    }
+                layout {
+                    transactionDetails
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    amountDetails
                 }
             }
-            .padding(.vertical, 13)
+            .foregroundStyle(.primary)
+            .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -698,6 +610,50 @@ private struct TransactionRow: View {
             }
             Button(role: .destructive, action: onDelete) {
                 Label("Delete", systemImage: "trash")
+            }
+        }
+    }
+
+    private var transactionDetails: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Text(transaction.merchantName ?? transaction.category?.name ?? "Uncategorized")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                if transaction.isAutoImported {
+                    Image(systemName: "text.viewfinder")
+                        .accessibilityLabel("Imported")
+                }
+                if transaction.editedAt != nil {
+                    Image(systemName: "pencil.circle")
+                        .accessibilityLabel("Edited")
+                }
+            }
+            Text(relativeTimeText)
+                .foregroundStyle(.secondary)
+            if let note = transaction.note, !note.isEmpty {
+                Text(note)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            }
+        }
+        .font(.caption)
+    }
+
+    private var amountDetails: some View {
+        VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+            Text(amountText)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+            if transaction.isBillLike {
+                Text("Bill")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(HomePalette.accent)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(HomePalette.accent.opacity(0.15), in: .capsule)
             }
         }
     }
@@ -719,146 +675,143 @@ private struct TransactionRow: View {
     }
 }
 
-private struct AddTransactionView: View {
+private struct ExpenseEditorView: View {
+    let transaction: ExpenseTransaction?
     let categories: [ExpenseCategory]
+    let currencyCode: String
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-
-    @State private var amountText = ""
-    @State private var merchantName = ""
-    @State private var note = ""
-    @State private var selectedCategory: ExpenseCategory?
-    @State private var paymentMethod: PaymentMethod = .cash
-    @State private var date = Date.now
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Amount", text: $amountText)
-                    .keyboardType(.decimalPad)
-                TextField("Paid to (merchant, person, etc.)", text: $merchantName)
-                Picker("Category", selection: $selectedCategory) {
-                    Text("None").tag(ExpenseCategory?.none)
-                    ForEach(categories) { category in
-                        Text(category.name).tag(ExpenseCategory?.some(category))
-                    }
-                }
-                Picker("Payment method", selection: $paymentMethod) {
-                    ForEach(PaymentMethod.allCases, id: \.self) { method in
-                        Text(method.rawValue.capitalized).tag(method)
-                    }
-                }
-                DatePicker("Date", selection: $date, displayedComponents: [.date, .hourAndMinute])
-                TextField("Note", text: $note)
-            }
-            .navigationTitle("Add Transaction")
-            .compactFormLayout()
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(Decimal(string: amountText) == nil)
-                }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-        }
-    }
-
-    private func save() {
-        guard let amount = Decimal(string: amountText) else { return }
-        let transaction = ExpenseTransaction(
-            amount: amount,
-            date: date,
-            note: note.isEmpty ? nil : note,
-            merchantName: merchantName.isEmpty ? nil : merchantName,
-            paymentMethod: paymentMethod,
-            category: selectedCategory
-        )
-        modelContext.insert(transaction)
-        do {
-            try modelContext.save()
-        } catch {
-            print("MoneyIQ: failed to save transaction: \(error)")
-        }
-        dismiss()
-    }
-}
-
-private struct EditTransactionView: View {
-    let transaction: ExpenseTransaction
-    let categories: [ExpenseCategory]
-
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
-
+    @FocusState private var amountIsFocused: Bool
     @State private var amountText: String
-    @State private var merchantName: String
-    @State private var note: String
-    @State private var selectedCategory: ExpenseCategory?
-    @State private var paymentMethod: PaymentMethod
-    @State private var date: Date
+    @State private var fields: ExpenseFields
+    @State private var showingDetails: Bool
+    @State private var showingSaveError = false
 
-    init(transaction: ExpenseTransaction, categories: [ExpenseCategory]) {
+    init(transaction: ExpenseTransaction? = nil, categories: [ExpenseCategory], currencyCode: String) {
         self.transaction = transaction
         self.categories = categories
-        _amountText = State(initialValue: NSDecimalNumber(decimal: transaction.amount).stringValue)
-        _merchantName = State(initialValue: transaction.merchantName ?? "")
-        _note = State(initialValue: transaction.note ?? "")
-        _selectedCategory = State(initialValue: transaction.category)
-        _paymentMethod = State(initialValue: transaction.paymentMethod)
-        _date = State(initialValue: transaction.date)
+        self.currencyCode = currencyCode
+        let fields = ExpenseFields(transaction)
+        _fields = State(initialValue: fields)
+        _amountText = State(initialValue: transaction == nil ? "" :
+            fields.amount.formatted(.number.grouping(.never).precision(.fractionLength(0...38))))
+        _showingDetails = State(initialValue: transaction != nil)
+    }
+
+    private var amount: Decimal? {
+        try? Decimal(amountText, format: .number, lenient: false)
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Amount", text: $amountText)
-                    .keyboardType(.decimalPad)
-                TextField("Paid to (merchant, person, etc.)", text: $merchantName)
-                Picker("Category", selection: $selectedCategory) {
-                    Text("None").tag(ExpenseCategory?.none)
-                    ForEach(categories) { category in
-                        Text(category.name).tag(ExpenseCategory?.some(category))
+                Section {
+                    LabeledContent(currencyCode) {
+                        TextField("0.00", text: $amountText)
+                            .font(.title2.weight(.semibold).monospacedDigit())
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .focused($amountIsFocused)
+                            .accessibilityLabel("Expense amount")
+                            .accessibilityIdentifier("expense.amount")
+                    }
+                    TextField("Paid to", text: $fields.merchantName)
+                    Picker("Category", selection: $fields.category) {
+                        Text("None").tag(ExpenseCategory?.none)
+                        ForEach(categories) { category in
+                            Text(category.name).tag(ExpenseCategory?.some(category))
+                        }
+                    }
+                } header: {
+                    Text("Expense")
+                }
+
+                Section {
+                    DisclosureGroup("Date, payment method and note", isExpanded: $showingDetails) {
+                        DatePicker("Date", selection: $fields.date, displayedComponents: [.date, .hourAndMinute])
+                        Picker("Payment method", selection: $fields.paymentMethod) {
+                            ForEach(PaymentMethod.allCases, id: \.self) { method in
+                                Text(method.rawValue.capitalized).tag(method)
+                            }
+                        }
+                        TextField("Note", text: $fields.note, axis: .vertical)
                     }
                 }
-                Picker("Payment method", selection: $paymentMethod) {
-                    ForEach(PaymentMethod.allCases, id: \.self) { method in
-                        Text(method.rawValue.capitalized).tag(method)
-                    }
-                }
-                DatePicker("Date", selection: $date, displayedComponents: [.date, .hourAndMinute])
-                TextField("Note", text: $note)
             }
-            .navigationTitle("Edit Transaction")
+            .defaultFocus($amountIsFocused, transaction == nil)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(transaction == nil ? "Log expense" : "Edit expense")
             .compactFormLayout()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(Decimal(string: amountText) == nil)
+                    Button("Save", action: save)
+                        .disabled(amount == nil)
                 }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .alert("Couldn't save expense", isPresented: $showingSaveError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Your changes are still here. Try saving again.")
+            }
         }
     }
 
     private func save() {
-        guard let amount = Decimal(string: amountText) else { return }
-        transaction.amount = amount
-        transaction.date = date
-        transaction.merchantName = merchantName.isEmpty ? nil : merchantName
-        transaction.note = note.isEmpty ? nil : note
-        transaction.paymentMethod = paymentMethod
-        transaction.category = selectedCategory
-        transaction.editedAt = .now
+        guard let amount else { return }
+
+        var updated = fields
+        updated.amount = amount
+        updated.editedAt = transaction == nil ? nil : .now
+
+        let expense = transaction ?? ExpenseTransaction(amount: amount)
+        let previous = ExpenseFields(expense)
+        updated.apply(to: expense)
+        if transaction == nil { modelContext.insert(expense) }
+
         do {
             try modelContext.save()
+            dismiss()
         } catch {
-            print("MoneyIQ: failed to save edited transaction: \(error)")
+            if transaction == nil {
+                modelContext.delete(expense)
+            } else {
+                previous.apply(to: expense)
+            }
+            showingSaveError = true
         }
-        dismiss()
+    }
+
+    private struct ExpenseFields {
+        var amount: Decimal
+        var merchantName: String
+        var note: String
+        var category: ExpenseCategory?
+        var paymentMethod: PaymentMethod
+        var date: Date
+        var editedAt: Date?
+
+        init(_ transaction: ExpenseTransaction?) {
+            amount = transaction?.amount ?? 0
+            merchantName = transaction?.merchantName ?? ""
+            note = transaction?.note ?? ""
+            category = transaction?.category
+            paymentMethod = transaction?.paymentMethod ?? .cash
+            date = transaction?.date ?? .now
+            editedAt = transaction?.editedAt
+        }
+
+        func apply(to expense: ExpenseTransaction) {
+            expense.amount = amount
+            expense.merchantName = merchantName.isEmpty ? nil : merchantName
+            expense.note = note.isEmpty ? nil : note
+            expense.category = category
+            expense.paymentMethod = paymentMethod
+            expense.date = date
+            expense.editedAt = editedAt
+        }
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import MoneyIQCore
 
 /// Confirmation screen after OCR parsing — nothing from a screenshot import
@@ -17,7 +18,6 @@ struct ReviewParsedTransactionView: View {
     let parsed: ParsedReceipt
     let categories: [ExpenseCategory]
     let onSave: (Draft) -> Void
-    let onCancel: () -> Void
 
     @Environment(\.modelContext) private var modelContext
 
@@ -29,11 +29,10 @@ struct ReviewParsedTransactionView: View {
     @State private var isBillLike: Bool
     @State private var categoryWasAutoSuggested = false
 
-    init(parsed: ParsedReceipt, categories: [ExpenseCategory], onSave: @escaping (Draft) -> Void, onCancel: @escaping () -> Void) {
+    init(parsed: ParsedReceipt, categories: [ExpenseCategory], onSave: @escaping (Draft) -> Void) {
         self.parsed = parsed
         self.categories = categories
         self.onSave = onSave
-        self.onCancel = onCancel
         _amountText = State(initialValue: parsed.amount.map { "\($0)" } ?? "")
         _date = State(initialValue: parsed.date ?? .now)
         _merchantName = State(initialValue: parsed.merchantName ?? "")
@@ -43,12 +42,6 @@ struct ReviewParsedTransactionView: View {
     var body: some View {
         Form {
             Section {
-                Label("Detected from your screenshot — check it over before saving.", systemImage: "sparkles")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Details") {
                 HStack {
                     Text("Amount")
                     Spacer()
@@ -58,9 +51,6 @@ struct ReviewParsedTransactionView: View {
                 }
                 TextField("Merchant", text: $merchantName)
                 DatePicker("Date", selection: $date, displayedComponents: [.date, .hourAndMinute])
-            }
-
-            Section {
                 Picker("Category", selection: $selectedCategory) {
                     Text("None").tag(ExpenseCategory?.none)
                     ForEach(categories) { category in
@@ -72,23 +62,26 @@ struct ReviewParsedTransactionView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Toggle("This looks like a recurring bill", isOn: $isBillLike)
+            } footer: {
+                Text("Check the amount, merchant and date before saving this expense.")
             }
 
-            Section("Note") {
-                TextField("Optional note", text: $note, axis: .vertical)
-            }
-
-            if !parsed.rawText.isEmpty {
-                Section("Scanned text") {
-                    Text(parsed.rawText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(6)
+            Section {
+                DisclosureGroup("Bill and note") {
+                    Toggle("Recurring bill", isOn: $isBillLike)
+                    TextField("Optional note", text: $note, axis: .vertical)
+                }
+                if !parsed.rawText.isEmpty {
+                    DisclosureGroup("Original text") {
+                        Text(parsed.rawText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
             }
         }
-        .navigationTitle("Review")
+        .navigationTitle("Review expense")
         .compactFormLayout()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

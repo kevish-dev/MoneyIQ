@@ -1,6 +1,8 @@
 # Product Requirements Document
 ## Personal Finance & Expense Management App (macOS + iOS)
 
+> Historical specification. See [README.md](README.md) for the current Split and Projects app.
+
 ---
 
 ## 1. Overview

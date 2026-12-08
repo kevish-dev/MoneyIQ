@@ -7,10 +7,7 @@ import MoneyIQCore
 /// expenses fronted for the project that the client owes back
 /// ("reimbursements") — see `FreelanceProjectEngine`.
 struct ProjectsView: View {
-    let authManager: AuthManager
-    let settings: AppSettingsStore
-    let notifications: NotificationScheduler
-    let lockManager: AppLockManager
+    let currencyCode: String
 
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \FreelanceProject.createdAt, order: .reverse) private var projects: [FreelanceProject]
@@ -18,12 +15,14 @@ struct ProjectsView: View {
     @State private var showingAddProject = false
     @State private var projectsPendingDelete: [FreelanceProject]?
 
-    private var currencyCode: String {
-        authManager.currentAccount?.preferredCurrencyCode ?? "USD"
-    }
-
     private var activeProjects: [FreelanceProject] {
         projects.filter { FreelanceProjectEngine.progressFraction(totalAmount: $0.totalAmount, installments: $0.installments) < 1 }
+    }
+
+    private var nextPayment: PaymentInstallment? {
+        projects.flatMap(\.installments)
+            .filter { !$0.isReceived && $0.dueDate != nil && $0.project != nil }
+            .min { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
     }
 
     private var outstandingInPreferredCurrency: Decimal {
@@ -35,50 +34,35 @@ struct ProjectsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    projectsHeader
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    DashboardHeading(title: "Projects")
+                    if !projects.isEmpty { outstandingSummary }
+                    Button { showingAddProject = true } label: {
+                        Label("New project", systemImage: "plus")
+                    }
+                    .buttonStyle(PrimaryGlassButtonStyle())
+                    .controlSize(.large)
+                    .accessibilityIdentifier("projects.new")
+
                     if projects.isEmpty {
-                        emptyState
+                        DashboardEmptyState(title: "No projects yet", message: "Add a project to track client payments and reimbursements.")
                     } else {
-                        if let nextDue = projects.flatMap(\.installments).filter({ !$0.isReceived && $0.dueDate != nil }).min(by: { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }) {
-                            nextPaymentCard(nextDue)
+                        if let nextPayment, let project = nextPayment.project {
+                            nextPaymentLink(nextPayment, project: project)
                         }
-                        if !activeProjects.isEmpty {
-                            sectionTitle("ACTIVE PROJECTS", count: activeProjects.count)
-                            ForEach(activeProjects) { project in projectLink(project) }
-                        }
-                        let completed = projects.filter { project in !activeProjects.contains { $0.id == project.id } }
-                        if !completed.isEmpty {
-                            sectionTitle("PAID IN FULL", count: completed.count)
-                            ForEach(completed) { project in projectLink(project) }
-                        }
+                        let active = activeProjects
+                        let activeIDs = Set(active.map(\.id))
+                        let paid = projects.filter { !activeIDs.contains($0.id) }
+                        if !active.isEmpty { projectSection("Active", projects: active) }
+                        if !paid.isEmpty { projectSection("Paid in full", projects: paid) }
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
-                .frame(maxWidth: 700)
-                .frame(maxWidth: .infinity)
+                .dashboardInsets()
             }
             .background(AppTheme.pageGradient.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom) {
-                Button { showingAddProject = true } label: {
-                    Label("New project", systemImage: "plus")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-                .buttonStyle(.glassProminent)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 8)
-                .frame(maxWidth: 700)
-                .frame(maxWidth: .infinity)
-            }
-            .navigationTitle("Projects")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: AppTheme.trailingToolbarPlacement) {
-                    ProfileMenuButton(authManager: authManager, settings: settings, notifications: notifications, lockManager: lockManager)
-                }
+                DashboardToolbar()
             }
             .sheet(isPresented: $showingAddProject) { AddProjectView(currencyCode: currencyCode) }
             .alert(
@@ -99,70 +83,63 @@ struct ProjectsView: View {
         }
     }
 
-    private var projectsHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("YOUR FREELANCE DESK")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .tracking(2)
-                .foregroundStyle(.white.opacity(0.78))
-            Text("Work done.\nMoney tracked.")
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(outstandingInPreferredCurrency, format: .currency(code: currencyCode))
-                    .font(.title3.bold())
-                Text("yet to receive")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.8))
-            }
-            .foregroundStyle(.white)
-            Text("Across \(activeProjects.filter { $0.currencyCode == currencyCode }.count) active \(currencyCode) projects")
+    private var outstandingSummary: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Project fees pending")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text(outstandingInPreferredCurrency, format: .currency(code: currencyCode))
+                .font(.largeTitle.weight(.semibold))
+                .monospacedDigit()
+            Text("Across active projects in \(currencyCode)")
                 .font(.caption)
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(24)
-        .background(AppTheme.heroGradient, in: RoundedRectangle(cornerRadius: 26))
+        .summaryGlass()
     }
 
-    private func nextPaymentCard(_ installment: PaymentInstallment) -> some View {
-        NavigationLink {
-            if let project = installment.project { ProjectDetailView(project: project) }
-        } label: {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("NEXT PAYMENT")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .tracking(1.5)
-                .foregroundStyle(AppTheme.accentText)
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(installment.label).font(.headline)
-                    Text(installment.project?.name ?? "Project").font(.caption).foregroundStyle(.secondary)
+    private func nextPaymentLink(_ installment: PaymentInstallment, project: FreelanceProject) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Next payment").dashboardSectionTitle()
+            NavigationLink {
+                ProjectDetailView(project: project)
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    LabeledContent {
+                        Text(installment.amount, format: .currency(code: project.currencyCode))
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                    } label: {
+                        Text(installment.label)
+                    }
+                    .font(.subheadline.weight(.semibold))
+
+                    Text(project.name).font(.subheadline).foregroundStyle(.secondary)
+                    if let due = installment.dueDate {
+                        Text(due < Calendar.current.startOfDay(for: .now)
+                             ? "Overdue since \(due.formatted(date: .abbreviated, time: .omitted))"
+                             : "Due \(due.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                Spacer()
-                Text(installment.amount, format: .currency(code: installment.project?.currencyCode ?? currencyCode))
-                    .font(.subheadline.bold())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+                .contentShape(.rect)
             }
-            if let due = installment.dueDate {
-                Label(due < .now ? "Overdue since \(due.formatted(date: .abbreviated, time: .omitted))" : "Due \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
-                    .font(.caption)
-                    .foregroundStyle(due < .now ? AppTheme.negativeText : AppTheme.muted)
-            }
+            .buttonStyle(.plain)
+            Divider()
         }
-        .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-        }
-        .buttonStyle(.plain)
     }
 
-    private func sectionTitle(_ title: String, count: Int) -> some View {
-        HStack {
-            Text(title).tracking(1.6)
-            Spacer()
-            Text("\(count)")
+    private func projectSection(_ title: LocalizedStringKey, projects: [FreelanceProject]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).dashboardSectionTitle()
+            ForEach(projects) { project in
+                if project.id != projects.first?.id { Divider() }
+                projectLink(project)
+            }
         }
-        .font(.system(size: 11, weight: .bold, design: .rounded))
-        .foregroundStyle(.secondary)
     }
 
     private func projectLink(_ project: FreelanceProject) -> some View {
@@ -179,22 +156,6 @@ struct ProjectsView: View {
         }
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "briefcase")
-                .font(.system(size: 36))
-                .foregroundStyle(.secondary)
-            Text("No projects yet")
-                .font(.headline)
-            Text("Quote a total for a client project, then track payments as they come in — in as many installments as you like.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(24)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-    }
 }
 
 private struct ProjectRow: View {
@@ -225,20 +186,20 @@ private struct ProjectRow: View {
                     .font(.subheadline.weight(.semibold))
             }
             ProgressView(value: progress)
-                .tint(progress >= 1 ? .green : AppTheme.accent)
+                .tint(.primary)
+                .accessibilityLabel("Payment progress")
             HStack {
                 Text("\(received.formatted(.currency(code: currencyCode))) received")
                 Spacer()
                 if outstandingReimbursements > 0 {
                     Text("\(outstandingReimbursements.formatted(.currency(code: currencyCode))) to recover")
-                        .foregroundStyle(AppTheme.accentText)
                 }
             }
             .font(.caption)
             .foregroundStyle(.secondary)
         }
-        .padding(16)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .padding(.vertical, 8)
+        .contentShape(.rect)
     }
 }
 
@@ -256,8 +217,6 @@ private struct AddProjectView: View {
     var body: some View {
         NavigationStack {
             Form {
-                FinanceFormIntro(icon: "briefcase", title: "Start with the quote", detail: "Give the project a name and total. Add milestone payments as the work progresses.")
-                    .listRowBackground(Color.clear)
                 TextField("Project name (e.g. Website Redesign)", text: $name, prompt: Text("Project name (e.g. Website Redesign)").foregroundStyle(AppTheme.muted))
                 TextField("Client name (optional)", text: $clientName, prompt: Text("Client name (optional)").foregroundStyle(AppTheme.muted))
                 HStack {
